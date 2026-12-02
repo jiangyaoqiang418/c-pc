@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {plainTextToRichText} from "@/utils/rich-text";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Stage, Layer, Rect, Text as KText, Line, Transformer } from 'vue-konva';
 import type Konva from 'konva';
@@ -87,7 +88,7 @@ async function exportDescription(): Promise<string> {
         const uploaded = await uploadFile(new File([blob], 'detail.webp', { type: 'image/webp' }), 'PRODUCT'); urls.push(uploaded.url);
       } finally { URL.revokeObjectURL(url); }
     }
-    return urls.map(url => `<p><img src="${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" alt="商品详情" /></p>`).join('');
+    return (doc.value.introduction ? plainTextToRichText(doc.value.introduction) : "") + urls.map(url => `<p><img src="${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" alt="商品详情" /></p>`).join('');
   } finally { app.unmount(); host.remove(); }
 }
 async function save() {
@@ -111,6 +112,7 @@ defineExpose({ save });
 <template>
   <div class="studio">
     <header class="studio-header"><div><strong>商品详情设计工作室</strong><small>750px 设计宽度 · 顾客端等比展示 · 源图层可再次编辑</small></div><button type="button" @click="editorView = 'canvas'; preview = !preview">{{ preview ? '返回编辑' : '预览详情' }}</button><button type="button" :disabled="busy || disabled" @click="save().catch(() => {})">{{ busy ? '正在处理…' : '保存画布' }}</button></header>
+    <label v-if="doc.introduction !== undefined">商品简介<textarea v-model="doc.introduction" maxlength="600" :disabled="disabled || busy" @input="publish"/></label>
     <nav v-if="capability?.enabled" class="controls"><button type="button" :class="{ active: editorView === 'design' }" @click="editorView = 'design'">AI 设计工作台</button><button type="button" :class="{ active: editorView === 'canvas' }" @click="editorView = 'canvas'">画布编辑与预览</button></nav>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div v-show="!capability?.enabled || editorView === 'canvas'" class="controls" :inert="busy || disabled"><label>统一主题 <select :value="doc.theme" :disabled="disabled || busy" @change="applyTheme"><option value="dark">深色科技</option><option value="light">明亮简洁</option><option value="warm">温暖质感</option></select></label><label>展示方式 <select v-model="doc.mode" :disabled="disabled || busy" @change="publish"><option value="mixed">图片＋可读文字</option><option value="image">纯图片</option></select></label><button type="button" @click="mobile = !mobile">{{ mobile ? '切换 PC' : '检查 H5' }}</button><button type="button" @click="unifyTransitions">统一整页衔接</button><span>{{ saved === JSON.stringify(doc) ? '已保存' : '有未保存修改' }}</span></div>
@@ -135,7 +137,7 @@ defineExpose({ save });
         <p v-else>选择图层后编辑。文字建议不小于 28px，保证手机可读。</p>
       </aside>
     </div>
-    <DesignWorkbench v-if="capability?.enabled" v-show="editorView === 'design'" :title="title" :document-key="documentKey" :images="productImages || []" :facts="[JSON.stringify(productContext || {}), ...(productParameters || []).map(p => `${p.name}：${p.value}`)].join('\n')" :binding="doc.studioBinding" :disabled="disabled || busy" @bind="value => { doc.studioBinding = value; publish(); }" @apply="value => mutate(() => { value.studioBinding = doc.studioBinding; doc = value; index = 0; selectedId = ''; editorView = 'canvas'; })" />
+    <DesignWorkbench v-if="capability?.enabled" v-show="editorView === 'design'" :title="title" :document-key="documentKey" :images="productImages || []" :facts="[JSON.stringify(productContext || {}), ...(productParameters || []).map(p => `${p.name}：${p.value}`)].join('\n')" :binding="doc.studioBinding" :disabled="disabled || busy" @bind="value => { doc.studioBinding = value; publish(); }" @apply="value => mutate(() => { value.introduction = doc.introduction; value.studioBinding = doc.studioBinding; doc = value; index = 0; selectedId = ''; editorView = 'canvas'; })" />
   </div>
 </template>
 <style scoped>

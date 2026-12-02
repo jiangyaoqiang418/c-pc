@@ -495,6 +495,7 @@ export async function fetchMyProducts(q: {
 }
 
 export async function createProduct(p: {
+  listing?: {id:string;version:number};
   brandId?: Api.RealProduct.Id | null;
   title: string;
   source?: string | null;
@@ -524,7 +525,7 @@ export async function createProduct(p: {
   }
   const stock = skuWrite.stock ?? p.stock;
   if (!Number.isInteger(stock) || stock < 0 || stock > 2147483647) throw new Error('商品库存须为 0–2147483647 的整数');
-  const id = await realOrderRequest.post<string, Api.RealProduct.ProductCreateParams>('/products/create', {
+  const product:Api.RealProduct.ProductCreateParams = {
     brandId: p.brandId,
     title: p.title,
     source: normalizeProductSource(p.source),
@@ -542,8 +543,10 @@ export async function createProduct(p: {
     description: p.description,
     designRevisionId: p.designRevisionId,
     images: p.images
-  });
-  return id;
+  };
+  if (p.listing) return realOrderRequest.post<string>('/detail-studio/drafts/submit',{id:p.listing.id,version:p.listing.version,product});
+  return realOrderRequest.post<string>('/products/create',product);
+
 }
 
 export async function toggleProductShelf(id: string | number, onShelf: boolean) {

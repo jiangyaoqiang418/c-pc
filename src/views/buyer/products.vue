@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListingDrafts from "@/components/buyer/listing-drafts.vue";
 import LoadingStatus from '@/components/common/loading-status.vue';
 import DialogActions from '@/components/common/dialog-actions.vue';
 import { Button } from '@/components/ui/button';
@@ -340,6 +341,7 @@ async function savePrice() {
 <template>
   <div class="bp-page shop-container">
     <header class="buyer-page-top"><div><h1>商品管理</h1></div><div class="head-actions"><Button class="outline" variant="outline" size="sm" @click="router.push('/buyer/categories/apply')">分类申请</Button><Button class="outline" variant="outline" size="sm" @click="router.push('/buyer/flash-sales')">秒杀报名</Button><Button class="primary" @click="router.push('/buyer/products/create')"><UmIcon name="plus" />发布商品</Button></div></header>
+    <ListingDrafts v-if="userStore.isBuyerActive" :key="userStore.sessionVersion + String(userStore.currentUser?.id)" />
     <div class="buyer-tabs" role="group" aria-label="商品状态"><button v-for="tab in TABS" :key="tab.key" type="button" :class="{ active:activeKey === tab.key }" :aria-pressed="activeKey === tab.key" @click="activeKey = tab.key">{{ tab.label }}</button></div>
     <form class="buyer-filter" @submit.prevent="queryProducts"><label><UmIcon name="search" /><input v-model="keyword" aria-label="搜索商品名称" placeholder="搜索商品名称" /></label><CategoryPicker v-model="categoryId" :options="categoryOptions" :loading="categoryLoading" /><Button class="outline" type="submit" :disabled="loading">查询</Button><Button class="outline" type="button" variant="outline" @click="resetFilters">重置</Button></form>
     <LoadingStatus v-if="loading" block label="正在更新商品列表…" />

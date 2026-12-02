@@ -3,7 +3,7 @@ import { textLines, nodeTransform } from './scene';
 defineProps<{ document: Api.DetailStudio.Document }>();
 </script>
 <template>
-  <div class="detail-scenes">
+  <div class="detail-scenes"><p v-if="document.introduction">{{document.introduction}}</p>
     <svg v-for="page in document.pages" :key="page.id" xmlns="http://www.w3.org/2000/svg" :viewBox="`0 0 750 ${page.height}`" role="img" aria-label="商品详情设计" :style="{ background: page.background }">
       <g v-for="node in page.nodes" :key="node.id" :transform="nodeTransform(node)">
         <template v-if="node.type === 'image'">

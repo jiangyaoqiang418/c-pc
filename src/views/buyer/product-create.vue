@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ListingWizard from '@/components/buyer/listing-wizard.vue';
+import { fetchDetailCapability } from '@/service/api/detail-studio';
+import { loadListing, type LoadedListing } from '@/service/api/listing-draft';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -28,6 +31,8 @@ const formRef = ref<InstanceType<typeof BuyerProductForm>>();
 let writeVersion = 0;
 let confirmationModal: ReturnType<typeof Modal.confirm> | undefined;
 
+const listing = ref<LoadedListing>();
+const wizard = ref(false);
 async function loadDetail() {
   writeVersion += 1;
   confirmationModal?.close();
@@ -37,7 +42,24 @@ async function loadDetail() {
   initialProduct.value = undefined;
   detailError.value = '';
   detailLoading.value = false;
-  if (!editing.value || !userStore.currentUser) return;
+  listing.value = undefined;
+  wizard.value = false;
+  if (!userStore.currentUser) return;
+  if (!editing.value) {
+    detailLoading.value = true;
+    try {
+      if (typeof route.query?.draft === 'string') {
+        const data = await loadListing(route.query?.draft);
+        if (version === detailVersion) listing.value = data;
+      } else {
+        const capability = await fetchDetailCapability().catch(() => undefined);
+        if (version === detailVersion) wizard.value = !!capability?.enabled;
+      }
+    } catch (error) {
+      if (version === detailVersion) detailError.value = (error as Error).message;
+    } finally { if (version === detailVersion) detailLoading.value = false; }
+    return;
+  }
   const requestedProductId = String(route.params.id);
   detailLoading.value = true;
   try {
@@ -56,7 +78,7 @@ async function loadDetail() {
     if (version === detailVersion) detailLoading.value = false;
   }
 }
-watch([() => route.params.id, editing, () => userStore.currentUser?.id, () => userStore.sessionVersion], loadDetail, { immediate: true });
+watch([() => route.params.id, () => route.query?.draft, editing, () => userStore.currentUser?.id, () => userStore.sessionVersion], loadDetail, { immediate: true });
 
 async function onSubmit(form: {
   title: string;
@@ -146,6 +168,7 @@ async function onSubmit(form: {
             overseasClearance: form.overseasCustoms,
             description: form.description, designRevisionId: form.designRevisionId, images: form.images
           }) : productApi.createProduct({
+            listing:listing.value,
             title: form.title.trim(),
             source: form.source,
             description: form.description.trim() || '—',
@@ -201,7 +224,9 @@ watch([() => userStore.currentUser?.id, () => userStore.currentAudience, () => u
     <Alert v-if="detailError" variant="destructive"><AlertDescription class="alert-row"><span>{{ detailError }}</span><Button class="outline" variant="outline" size="sm" :disabled="detailLoading" @click="loadDetail">重新加载</Button></AlertDescription></Alert>
     <div v-if="detailLoading" class="loading-form" aria-busy="true" aria-label="正在读取当前商品信息"><Skeleton v-for="n in 3" :key="n" class="form-skeleton" /></div>
     <Alert v-if="initialProduct?.draftAuditOpinion"><AlertDescription>驳回原因：{{ initialProduct.draftAuditOpinion }}</AlertDescription></Alert>
-    <BuyerProductForm v-if="!editing || initialProduct" ref="formRef" :key="`${String(userStore.currentUser?.id)}:${userStore.currentAudience}:${userStore.sessionVersion}:${String(initialProduct?.id)}`" :initial-product="initialProduct" :submitting="submitting || confirmationOpen" @submit="onSubmit" />
+    <ListingWizard v-if="wizard" @manual="wizard = false"/>
+    <p v-for="note in listing?.notes" :key="note">{{note}}</p>
+    <BuyerProductForm v-if="!detailLoading && !wizard && !detailError && (!editing || initialProduct)" :listing="listing" @listing-saved="listing && listing.version++" ref="formRef" :key="`${listing?.id || 0}:${String(userStore.currentUser?.id)}:${userStore.currentAudience}:${userStore.sessionVersion}:${String(initialProduct?.id)}`" :initial-product="initialProduct" :submitting="submitting || confirmationOpen" @submit="onSubmit" />
   </div>
 </template>
 

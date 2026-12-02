@@ -9,7 +9,7 @@ declare namespace Api.DetailStudio {
     edgeFade?: number;
   }
   interface Page { sourceScreen?: number; id: string; width: 750; height: number; background: string; nodes: Node[] }
-  interface Document { studioBinding?: { id: string; title: string }; generationTask?: { id: string; documentKey: string; productTitle: string }; targetPageId?: string; schemaVersion: 1; theme: 'dark' | 'light' | 'warm'; mode: 'mixed' | 'image'; pages: Page[] }
+  interface Document { introduction?: string; studioBinding?: { id: string; title: string }; generationTask?: { id: string; documentKey: string; productTitle: string }; targetPageId?: string; schemaVersion: 1; theme: 'dark' | 'light' | 'warm'; mode: 'mixed' | 'image'; pages: Page[] }
   interface Revision { id: string; documentKey: string; sourceJson: string; description: string }
   interface Capability { enabled: boolean; keyConfigured: boolean; reasoningModel?: string; imageModel?: string }
   interface Task { id: string; status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'PARTIAL' | 'NEEDS_INPUT'; progress: number; resultJson?: string; errorMessage?: string }

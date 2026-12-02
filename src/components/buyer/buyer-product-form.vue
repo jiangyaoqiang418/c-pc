@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {saveListing,type LoadedListing} from "@/service/api/listing-draft";
 import { vRequiredFeedback } from '@/directives/required-feedback';
 import ProductSourceSelect from './product-source-select.vue';
 import ProductImagePrefill from './product-image-prefill.vue';
@@ -72,12 +73,13 @@ interface SubmitForm extends Omit<FormState, 'images' | 'price' | 'shippingFee' 
 }
 
 interface Props {
+  listing?:LoadedListing;
   submitting?: boolean;
   initialProduct?: Api.RealProduct.Record;
 }
 const props = defineProps<Props>();
 const canvasEnabled = ref(!props.initialProduct?.description || !!props.initialProduct?.designRevisionId);
-const emit = defineEmits<{ (e: 'submit', form: SubmitForm): void }>();
+const emit = defineEmits<{ (e:'listing-saved'):void; (e: 'submit', form: SubmitForm): void }>();
 const router = useRouter();
 const previewOpen = ref(false);
 const previewUrl = ref('');
@@ -106,7 +108,7 @@ const draftOwnerId = userStore.currentUser?.id;
 const draftProductId = props.initialProduct?.id;
 const draftAudience = userStore.currentAudience;
 const draftSession = userStore.sessionVersion;
-const draftKey = draftOwnerId === undefined ? undefined : buyerProductDraftKey(draftOwnerId, draftProductId);
+const draftKey = draftOwnerId === undefined ? undefined : buyerProductDraftKey(draftOwnerId, props.listing ? "listing-"+props.listing.id : draftProductId);
 const active = ref(true);
 const aiCapability = ref<Api.DetailStudio.Capability>();
 let capabilityRequest: Promise<Api.DetailStudio.Capability> | undefined;
@@ -180,6 +182,13 @@ if (props.initialProduct) {
   });
   (p.imageFiles || []).forEach(item => uploadedImageMap.set(item.url, { bucket: item.bucket, filePath: item.filePath }));
 }
+if (props.listing) {
+  const draft = props.listing.form;
+  Object.assign(form, draft, {aftersaleType:draft.aftersaleType, price:draft.price ?? NaN, stock:draft.stock ?? NaN, designDocumentKey:draft.designDocumentKey || 'listing-'+props.listing.id});
+  Object.assign(amountTexts, draft.amountTexts);
+  for (const f of props.listing.files) uploadedImageMap.set(f.url,{bucket:f.bucket,filePath:f.filePath});
+  if (draft.skuEditor) skuEditor.value=draft.skuEditor;
+}
 const formSnapshot = () => ({ ...form, amountTexts:{...amountTexts}, skuEditor:skuEditor.value });
 const { dirty, markInteracted, markSaved: markFormSaved } = createUnsavedFormState(formSnapshot);
 
@@ -220,6 +229,15 @@ async function saveDraft() {
         description, detailDesignJson:form.detailDesignJson, designRevisionId:form.designRevisionId, designDocumentKey:form.designDocumentKey, images:[...form.images], amountTexts:{...amountTexts}, skuEditor:JSON.parse(JSON.stringify(skuEditor.value)) },
       imageFiles:Array.from(uploadedImageMap, ([url,image]) => ({ url,...image })).filter(image => imageUrls.has(image.url))
     };
+    if (props.listing) {
+      await saveListing(props.listing.id,props.listing.version,draft);
+      if (!currentContext.value) return false;
+      emit('listing-saved');
+      if (JSON.stringify(formSnapshot()) !== originalForm) return false;
+      markFormSaved();
+      Message.success('商品草稿已保存');
+      return true;
+    }
     const saved = await saveBuyerProductDraft(draft, savedDraftRaw, () => currentContext.value);
     if (!currentContext.value) return false;
     savedDraft.value = saved.draft;
@@ -314,7 +332,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = '';
 }
 onBeforeRouteLeave(confirmLeave);
-onBeforeRouteUpdate((to,from) => JSON.stringify(to.params) === JSON.stringify(from.params) ? true : confirmLeave());
+onBeforeRouteUpdate((to,from) => JSON.stringify(to.params) === JSON.stringify(from.params) && to.query.draft === from.query.draft ? true : confirmLeave());
 watch([() => userStore.currentUser?.id, () => userStore.currentAudience, () => userStore.sessionVersion], () => {
   aiCapability.value = undefined;
   brandSelectOpen.value = false;
@@ -541,7 +559,7 @@ const previewCategory = computed(() => {
       <template v-else><p>当前商品使用富文本详情，原内容保持可编辑。</p><button type="button" class="outline" @click="canvasEnabled = true">创建画布详情（保存后替换原描述）</button><RichTextEditor :model-value="form.description" @update:model-value="updateDescription" :disabled="submitting || !currentContext" @uploading="uploadStates.description = $event" @uploaded="onUploaded" /><BuyerDetailImages :model-value="form.description" @update:model-value="updateDescription" :context="(draftKey || 'no-owner') + ':' + draftRevision" :disabled="submitting || !currentContext" @uploading="uploadStates.details = $event" @uploaded="onUploaded" /></template>
     </section>
     <p v-if="uploading" class="buyer-inline-hint" role="status">{{ uploadStates.prefill ? '正在识别商品信息，请稍候。' : '图片正在上传，请稍候。' }}</p>
-    <footer class="buyer-form-footer"><button type="button" class="outline" @click="openProductPreview">预览商品</button><button type="button" class="outline" :disabled="draftBlocked" @click="saveDraft">保存本地草稿</button><button type="submit" class="primary" :disabled="draftBlocked">{{ submitting ? '正在提交…' : '提交审核' }}<UmIcon name="arrow" /></button></footer>
+    <footer class="buyer-form-footer"><button type="button" class="outline" @click="openProductPreview">预览商品</button><button type="button" class="outline" :disabled="draftBlocked" @click="saveDraft">{{ listing ? "保存商品草稿" : "保存本地草稿" }}</button><button type="submit" class="primary" :disabled="draftBlocked">{{ submitting ? '正在提交…' : '提交审核' }}<UmIcon name="arrow" /></button></footer>
     </div>
     <a-modal v-model:visible="previewOpen" title="顾客实际商品页预览" :footer="false" :width="1400"><button type="button" @click="previewMobile = !previewMobile">{{ previewMobile ? '切换 PC' : '切换 H5' }}</button><iframe v-if="previewOpen" :src="previewUrl" title="商品页预览" :style="{ width: previewMobile ? '390px' : '100%', height: '75vh', border: '0', display: 'block', margin: '12px auto', maxWidth: '100%' }" /></a-modal>
     <aside class="paper buyer-live-preview" aria-label="当前表单预览"><h3>顾客将看到</h3><img v-if="form.images.length" :src="form.images[0]" :alt="form.title || '当前上传的商品图片'" /><div v-else class="preview-empty"><UmIcon name="bag" /><span>上传商品图片后预览</span></div><small>{{ previewCategory || '尚未选择分类' }}</small><h3><ProductSourceBadge :source="form.source" />{{ form.title || '尚未填写商品标题' }}</h3><strong>{{ previewPrice === undefined ? '—' : formatAmount(previewPrice) }} <small>USDT</small></strong><div class="preview-service"><UmIcon name="shield" />{{ ({ 'none': '无售后', '7day-no-reason': '7 天无理由', 'shop-warranty': '店铺保修', 'national-warranty': '全国联保' })[form.aftersaleType] || '尚未选择售后类型' }}</div><p class="preview-hint">当前表单预览，尚未发布。提交后进入平台审核。</p></aside>

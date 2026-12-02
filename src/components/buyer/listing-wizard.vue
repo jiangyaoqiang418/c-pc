@@ -1,0 +1,229 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { useRouter } from "vue-router";
+import ReferenceEditor from "@/components/detail-studio/reference-editor.vue";
+import {
+  fetchCreateCategoryOptions,
+  type CategoryOption,
+} from "@/service/api/category";
+import { uploadFile } from "@/service/api/product";
+import { startListing, type Reference } from "@/service/api/listing-draft";
+const emit = defineEmits<{ manual: [] }>();
+const router = useRouter();
+const name = ref(""),
+  style = ref("旗舰店风格，突出商品卖点，简洁清晰。符合品牌设计语言和设计美学"),
+  count = ref(5),
+  language = ref("简体中文");
+const products = ref<Api.RealProduct.ProductImageDTO[]>([]),
+  refs = ref<Reference[]>([]),
+  edit = ref<number | null>(null);
+const busy = ref(false),
+  error = ref("");
+const key = crypto.randomUUID();
+const pilotOnly = ref(false);
+async function upload(e: Event, reference: boolean) {
+  const el = e.target as HTMLInputElement,
+    files = Array.from(el.files || []);
+  el.value = "";
+  busy.value = true;
+  error.value = "";
+  try {
+    if (
+      files.length + (reference ? refs.value.length : products.value.length) >
+      (reference ? 3 : 6)
+    )
+      throw Error("商品原图最多 6 张，参考图最多 3 张");
+    for (const f of files) {
+      if (
+        !["image/png", "image/jpeg", "image/webp"].includes(f.type) ||
+        f.size > 8 * 1024 * 1024
+      )
+        throw Error("请上传 8 MB 以内的 PNG、JPEG 或 WebP");
+      const image = await uploadFile(f, "PRODUCT");
+      if (reference)
+        refs.value.push({ url: image.url, role: "style", note: "" });
+      else products.value.push(image);
+    }
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+async function generate() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    const categoryNames = (nodes: CategoryOption[]): string[] =>
+      nodes.flatMap((n) => [n.label, ...categoryNames(n.children || [])]);
+    const categories = categoryNames(
+      await fetchCreateCategoryOptions().catch(() => []),
+    ).slice(0, 500);
+    await startListing(
+      key,
+      {
+        listing: true,
+        pilotOnly: pilotOnly.value,
+        categoryOptions: categories,
+        studioAction: "auto",
+        theme: "auto",
+        mode: "image",
+        name: name.value.trim(),
+        brief: style.value,
+        count: count.value,
+        language: language.value,
+        images: products.value.map((f) => f.url),
+        referenceAssets: refs.value,
+      },
+      products.value,
+    );
+    await router.push("/buyer/products");
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+<template>
+  <a-modal
+    visible
+    title="AI 创建商品"
+    :footer="false"
+    :closable="!busy"
+    :esc-to-close="!busy"
+    :mask-closable="false"
+    @cancel="emit('manual')"
+  >
+    <form class="creation" @submit.prevent="generate">
+      <fieldset :disabled="busy">
+        <label
+          >商品名称<input
+            v-model.trim="name"
+            required
+            maxlength="128"
+            placeholder="填写品牌、型号或商品名"
+        /></label>
+        <label
+          >商品原图 · 用于识别外观与生成相册<input
+            type="file"
+            multiple
+            accept="image/png,image/jpeg,image/webp"
+            @change="upload($event, false)"
+        /></label>
+        <div class="thumbs">
+          <button
+            v-for="(f, i) in products"
+            :key="i"
+            type="button"
+            @click="products.splice(i, 1)"
+          >
+            <img :src="f.url" alt="商品图" />移除
+          </button>
+        </div>
+        <label
+          >参考图 · 可选<input
+            type="file"
+            multiple
+            accept="image/png,image/jpeg,image/webp"
+            @change="upload($event, true)"
+        /></label>
+        <div class="thumbs">
+          <span v-for="(f, i) in refs" :key="i"
+            ><button type="button" @click="edit = i">
+              <img :src="f.url" alt="参考图" />设置用途与区域</button
+            ><button type="button" @click="refs.splice(i, 1)">
+              移除
+            </button></span
+          >
+        </div>
+        <label
+          >详情风格<input
+            v-model="style"
+            list="listing-styles"
+            required
+            maxlength="2000"
+          /><datalist id="listing-styles">
+            <option>明亮简洁的旗舰店风格</option>
+            <option>深色科技风格</option>
+            <option>自然生活方式</option>
+          </datalist></label
+        >
+        <label>语言<input v-model="language" required maxlength="40" /></label
+        ><label
+          >详情屏数<input
+            v-model.number="count"
+            type="number"
+            min="1"
+            max="12"
+            required
+        /></label>
+        <label
+          ><span
+            ><input v-model="pilotOnly" type="checkbox" />
+            先制作首屏，查看后再继续制作整套</span
+          ></label
+        >
+        <p role="alert">{{ error }}</p>
+        <footer>
+          <button type="button" @click="emit('manual')">手动填写</button
+          ><button class="primary" :disabled="!products.length">
+            后台生成商品草稿
+          </button>
+        </footer>
+      </fieldset>
+    </form>
+    <ReferenceEditor
+      v-if="edit !== null"
+      :assets="refs"
+      :initial="edit"
+      @close="edit = null"
+      @save="
+        (items) => {
+          refs = items;
+          edit = null;
+        }
+      "
+    />
+  </a-modal>
+</template>
+<style scoped>
+.creation fieldset,
+.creation label {
+  display: grid;
+  gap: 6px;
+}
+.creation fieldset {
+  gap: 12px;
+  border: 0;
+  max-height: 70vh;
+  overflow: auto;
+}
+.creation input,
+.creation button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px;
+  color: var(--ink);
+  background: var(--paper);
+}
+.creation footer,
+.thumbs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.creation footer {
+  justify-content: space-between;
+}
+.thumbs img {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+}
+.creation .primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+</style>
