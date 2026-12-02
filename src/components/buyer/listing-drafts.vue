@@ -117,7 +117,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <Button variant="outline" size="sm" @click="open">商品草稿</Button>
+  <Button class="outline" variant="outline" size="sm" @click="open">商品草稿</Button>
   <a-modal
     :visible="visible"
     :title="

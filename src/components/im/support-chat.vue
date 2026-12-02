@@ -95,7 +95,7 @@ onBeforeUnmount(() => { alive = false; controller.abort(); emit('busy', false); 
       <div class="support-editor">
         <textarea v-model="input" rows="2" maxlength="2000" aria-label="咨询问题" placeholder="输入问题，也可以添加图片咨询" @keydown.enter="event => { if (!event.shiftKey && !event.isComposing) { event.preventDefault(); if (!uploading) send(); } }" />
         <div class="support-tools">
-          <input ref="upload" type="file" hidden accept="image/jpeg,image/png,image/webp" multiple @change="selectImages" />
+          <input ref="upload" type="file" hidden accept="image/jpeg,image/png,image/webp,image/avif,.avif" multiple @change="selectImages" />
           <div class="support-media-tools"><button type="button" class="support-image-tool" :disabled="uploading || running || attachments.length >= 3" :aria-label="uploading ? '图片上传中' : '添加咨询图片'" :title="uploading ? '图片上传中' : '添加图片'" @click="upload?.click()"><Icon :icon="uploading ? 'lucide:loader-circle' : 'lucide:image-plus'" :class="{ 'animate-spin motion-reduce:animate-none': uploading }" aria-hidden="true" /></button><span v-if="attachments.length" class="support-image-count">{{ attachments.length }} / 3 张</span></div>
           <button v-if="running" type="button" class="support-submit" @click="stop"><Icon icon="lucide:square" aria-hidden="true" />停止生成</button>
           <button v-else type="submit" class="support-submit primary" :disabled="!canSend || uploading">发送<Icon icon="lucide:arrow-right" aria-hidden="true" /></button>

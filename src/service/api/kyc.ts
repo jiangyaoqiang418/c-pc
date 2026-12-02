@@ -1,3 +1,4 @@
+import { normalizeImageType } from '@/utils/avif-upload';
 import { realUserRequest } from '@/service/request';
 
 export async function fetchKycSchema(options: { signal?: AbortSignal; showError?: boolean } = {}) {
@@ -28,7 +29,7 @@ export function fetchMyKycDetail(options: { signal?: AbortSignal; showError?: bo
 
 export function uploadKycFile(file: File) {
   const form = new FormData();
-  form.append('file', file);
+  form.append('file', normalizeImageType(file));
   return realUserRequest.post<Api.RealKyc.FileUploadResult, FormData>('/kyc/files/upload', form);
 }
 

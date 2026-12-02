@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageUploadType } from '@/utils/avif-upload';
 import { Icon } from '@iconify/vue';
 import { Button } from '@/components/ui/button';
 import { onBeforeUnmount, ref, watch } from 'vue';
@@ -39,8 +40,8 @@ async function onFileChange(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file || props.disabled || uploading.value) return;
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-    Message.warning('请上传 JPG、PNG 或 WebP 格式的图片');
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(imageUploadType(file))) {
+    Message.warning('请上传 JPG、PNG、WebP 或 AVIF 格式的图片');
     return;
   }
   if (file.size > 10 * 1024 * 1024) {
@@ -102,10 +103,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="id-uploader" :class="{ uploaded: !!modelValue }">
-    <input ref="inputRef" class="file-input" type="file" accept="image/jpeg,image/png,image/webp" :disabled="disabled || uploading" @change="onFileChange" />
+    <input ref="inputRef" class="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/avif,.avif" :disabled="disabled || uploading" @change="onFileChange" />
     <button type="button" class="preview" :disabled="disabled || uploading" :aria-label="`上传${label || sideLabel[side]}`" @click="pickFile">
       <img v-if="previewUrl" :src="previewUrl" :alt="label || sideLabel[side]" class="img" @error="previewUrl = ''" />
-      <span v-else class="placeholder"><Icon :icon="uploading ? 'lucide:loader-circle' : modelValue ? 'lucide:badge-check' : 'lucide:image-plus'" width="26" :class="{ spinning: uploading }" /><span>{{ uploading ? '上传中…' : modelValue ? '证件已上传，暂无可用预览' : `点击上传${label || sideLabel[side]}` }}</span><small>JPG / PNG / WebP，≤ 10 MB</small></span><span v-if="uploading && previewUrl" class="overlay">上传中…</span>
+      <span v-else class="placeholder"><Icon :icon="uploading ? 'lucide:loader-circle' : modelValue ? 'lucide:badge-check' : 'lucide:image-plus'" width="26" :class="{ spinning: uploading }" /><span>{{ uploading ? '上传中…' : modelValue ? '证件已上传，暂无可用预览' : `点击上传${label || sideLabel[side]}` }}</span><small>JPG / PNG / WebP / AVIF，≤ 10 MB</small></span><span v-if="uploading && previewUrl" class="overlay">上传中…</span>
     </button>
     <div class="meta"><span class="title">{{ label || sideLabel[side] }}</span><Button v-if="modelValue" type="button" variant="link" size="sm" class="reset-button" :disabled="disabled || uploading" @click="clearFromUser">重新上传</Button><span v-else class="hint">上传真实证件资料</span></div>
   </div>

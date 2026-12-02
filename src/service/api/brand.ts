@@ -1,3 +1,4 @@
+import { imageUploadType, convertAvif } from '@/utils/avif-upload';
 import { realOrderRequest } from '@/service/request';
 import { requireArray, resolvePageSize, toPageTotal } from './page';
 
@@ -44,7 +45,7 @@ export async function fetchMyBrandApplications(query: { pageNo: number; pageSize
   return { records: requireArray<Api.RealBrand.Application>(page.records, '品牌申请'), total: toPageTotal(page.total) };
 }
 
-export function uploadBrandLogo(file: File) {
-  const body = new FormData(); body.append('file', file);
+export async function uploadBrandLogo(file: File) {
+  const body = new FormData(); body.append('file', imageUploadType(file) === 'image/avif' ? await convertAvif(file) : file);
   return realOrderRequest.post<{ id: Api.RealBrand.Id; url: string }>('/brands/apply/logo/upload', body, { showError: false });
 }

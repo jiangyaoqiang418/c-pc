@@ -1,3 +1,4 @@
+import { normalizeImageType } from '@/utils/avif-upload';
 import { realNotifyRequest } from '@/service/request';
 import { requireArray, toPageTotal } from './page';
 import { parseSupportRoute } from '@/utils/human-support';
@@ -137,7 +138,7 @@ export function sendConversationMessage(params: Api.RealNotify.ImSendMessagePara
 
 export function uploadImFile(file: File, scene: 'IM_IMAGE' | 'IM_VOICE' | 'IM_VIDEO', duration?: number, conversationId?: string | number) {
   const form = new FormData();
-  form.append('file', file);
+  form.append('file', normalizeImageType(file));
   return realNotifyRequest.post<Api.RealNotify.ImFileUploadResult, FormData>('/im/files/upload', form, {
     params: { scene, duration, conversationId },
     ...notifyRequestOptions

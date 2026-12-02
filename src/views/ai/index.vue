@@ -162,12 +162,12 @@ function onKeydown(event: KeyboardEvent) {
           </div>
           <div class="compose-toolbar">
             <div class="compose-tools">
-              <input ref="imageInput" type="file" hidden accept=".jpg,.jpeg,.png,.webp" multiple @change="selectImages" />
+              <input ref="imageInput" type="file" hidden accept=".jpg,.jpeg,.png,.webp,image/avif,.avif" multiple @change="selectImages" />
               <TooltipProvider :delay-duration="200"><Tooltip><TooltipTrigger as-child>
                 <button type="button" class="compose-image-button" :aria-label="uploading ? '正在上传图片' : user.isLoggedIn ? '添加图片' : '登录后添加图片'" :disabled="locked || running || attachments.length >= 3" @click="user.isLoggedIn ? imageInput?.click() : login()">
                   <Icon :icon="uploading ? 'lucide:loader-circle' : 'lucide:image-plus'" :class="{ 'animate-spin motion-reduce:animate-none': uploading }" aria-hidden="true" />
                 </button>
-              </TooltipTrigger><TooltipContent side="top">{{ user.isLoggedIn ? '添加图片' : '登录后可添加图片' }} · 最多 3 张 JPG、PNG 或 WebP，单张 5MB</TooltipContent></Tooltip></TooltipProvider>
+              </TooltipTrigger><TooltipContent side="top">{{ user.isLoggedIn ? '添加图片' : '登录后可添加图片' }} · 最多 3 张 JPG、PNG、WebP 或 AVIF，单张 5MB</TooltipContent></Tooltip></TooltipProvider>
               <span v-if="uploading || attachments.length" class="image-counter" role="status">{{ uploading ? '正在上传…' : `${attachments.length}/3 张图片` }}</span>
             </div>
             <button v-if="running" type="button" class="secondary stop-button compose-submit" @click="stop"><Icon icon="lucide:square" aria-hidden="true" />停止生成</button>

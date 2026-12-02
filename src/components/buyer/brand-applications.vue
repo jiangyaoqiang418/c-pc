@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageUploadType } from '@/utils/avif-upload';
 import { vRequiredFeedback } from '@/directives/required-feedback';
 import BrandMark from '@/components/common/brand-mark.vue';
 import { onBeforeUnmount, reactive, ref, watch } from 'vue';
@@ -28,7 +29,7 @@ watch([uploading, submitting], () => emit('busy', uploading.value || submitting.
 async function uploadLogo(event: Event) {
   const input = event.target as HTMLInputElement; const file = input.files?.[0]; input.value = '';
   if (!file || uploading.value || submitting.value) return;
-  if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { Message.warning('请选择不超过5MB的PNG、JPEG或WebP图片'); return; }
+  if (!['image/png','image/jpeg','image/webp', 'image/avif'].includes(imageUploadType(file)) || file.size > 5 * 1024 * 1024) { Message.warning('请选择不超过5MB的PNG、JPEG、WebP或AVIF图片'); return; }
   const session = user.sessionVersion; uploading.value = true; error.value = '';
   try { const bitmap = await createImageBitmap(file); bitmap.close(); const result = await uploadBrandLogo(file);
     if (alive && session === user.sessionVersion && open.value) { form.logo = result.url; form.logoFileId = result.id; }
@@ -84,7 +85,7 @@ onBeforeUnmount(() => { emit('busy', false); alive = false; guard.invalidate(); 
     <div v-required-feedback class="brand-applications">
       <p>品牌独立于分类，审核通过后才能用于商品。</p>
       <label>品牌名称<Input required v-model="form.newName" maxlength="64" :disabled="submitting || uploading" /></label>
-      <div class="logo-field"><span>品牌Logo（可选）</span><BrandMark v-if="form.logo" :src="form.logo" :name="form.newName || '品牌'" class="brand-logo-image" /><label class="logo-upload">{{ uploading ? '上传中…' : form.logo ? '替换Logo' : '上传Logo' }}<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="submitting || uploading" @change="uploadLogo" /></label><Button v-if="form.logo" variant="outline" :disabled="submitting || uploading" @click="form.logo = ''; form.logoFileId = undefined">移除</Button><small>PNG / JPEG / WebP，最多5MB。推荐方形或透明背景。</small></div>
+      <div class="logo-field"><span>品牌Logo（可选）</span><BrandMark v-if="form.logo" :src="form.logo" :name="form.newName || '品牌'" class="brand-logo-image" /><label class="logo-upload">{{ uploading ? '上传中…' : form.logo ? '替换Logo' : '上传Logo' }}<input type="file" accept="image/png,image/jpeg,image/webp,image/avif,.avif" :disabled="submitting || uploading" @change="uploadLogo" /></label><Button v-if="form.logo" variant="outline" :disabled="submitting || uploading" @click="form.logo = ''; form.logoFileId = undefined">移除</Button><small>PNG / JPEG / WebP，最多5MB。推荐方形或透明背景。</small></div>
       <label>申请理由<Textarea required v-model="form.reason" maxlength="500" :disabled="submitting || uploading" /></label>
       <Button type="button" :disabled="submitting || uploading" data-validate-required @click="submit">{{ submitting ? '提交中…' : '提交申请' }}</Button>
       <form class="filters" @submit.prevent="pageNo = 1; load()"><Input v-model="filter.keyword" aria-label="搜索品牌申请" placeholder="搜索品牌申请" /><select v-model="filter.status" aria-label="品牌申请状态"><option value="">全部状态</option><option v-for="(label, status) in labels" :key="status" :value="status">{{ label }}</option></select><Button type="submit" variant="outline" :disabled="loading">刷新</Button></form>

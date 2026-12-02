@@ -1,3 +1,4 @@
+import { imageUploadType, normalizeImageType, convertAvif } from '@/utils/avif-upload';
 import { normalizeProductSource } from '@/utils/product-source';
 import { realOrderRequest, RequestError } from '@/service/request';
 import { requireArray, toPageTotal } from './page';
@@ -558,7 +559,7 @@ export type OrderUploadScene = 'PRODUCT' | 'DEMAND' | 'REVIEW' | 'ORDER_VOUCHER'
 
 export async function uploadFile(file: File, scene: OrderUploadScene) {
   const form = new FormData();
-  form.append('file', file);
+  form.append('file', scene === 'PRODUCT' && imageUploadType(file) === 'image/avif' ? await convertAvif(file) : normalizeImageType(file));
   return realOrderRequest.post<Api.RealProduct.FileUploadResult, FormData>('/files/upload', form, {
     params: { scene }
   });

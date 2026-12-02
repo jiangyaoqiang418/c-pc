@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageUploadType } from '@/utils/avif-upload';
 import { onBeforeUnmount, reactive, ref, useId, watch } from 'vue';
 import { Icon } from '@iconify/vue';
 import { Input } from '@/components/ui/input';
@@ -53,7 +54,7 @@ async function recognize() {
   try {
     if (combined.value && !mainUploaded.value) {
       if ((props.imageCount ?? 0) >= 6) throw new Error('已达到 6 张商品图上限');
-      if (!['image/jpeg','image/png','image/webp'].includes(file.value.type) || file.value.size > 5 * 1024 * 1024) throw new Error('请选择不超过 5 MiB 的 JPG、PNG 或 WebP 图片');
+      if (!['image/jpeg','image/png','image/webp', 'image/avif'].includes(imageUploadType(file.value)) || file.value.size > 5 * 1024 * 1024) throw new Error('请选择不超过 5 MiB 的 JPG、PNG、WebP 或 AVIF 图片');
       const image = await uploadFile(file.value, 'PRODUCT');
       if (!current()) return;
       emit('productImage', image);
@@ -113,9 +114,9 @@ onBeforeUnmount(clear);
 <template>
   <section class="image-prefill" :aria-busy="busy" aria-label="识图填写商品">
     <header><h3>识图填写</h3><p>选一张商品图，自动补全空白标题、参数和唯一匹配的品牌、分类。原有内容保留。</p></header>
-    <label class="combined-upload">上传商品图并识图填写<input type="file" accept="image/jpeg,image/png,image/webp" :disabled="disabled || busy || (imageCount ?? 0) >= 6" @change="chooseFile($event, true)" /></label>
+    <label class="combined-upload">上传商品图并识图填写<input type="file" accept="image/jpeg,image/png,image/webp,image/avif,.avif" :disabled="disabled || busy || (imageCount ?? 0) >= 6" @change="chooseFile($event, true)" /></label>
     <div class="recognition-fields">
-      <div><Label :for="id + '-file'">仅作识别参考（选填）</Label><input :id="id + '-file'" ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" :disabled="disabled || busy" @change="chooseFile" /><small>JPG、PNG、WebP，最多 5 MiB、2000 万像素。参考图不会加入商品相册。</small></div>
+      <div><Label :for="id + '-file'">仅作识别参考（选填）</Label><input :id="id + '-file'" ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/avif,.avif" :disabled="disabled || busy" @change="chooseFile" /><small>JPG、PNG、WebP、AVIF，最多 5 MiB、2000 万像素。参考图不会加入商品相册。</small></div>
       <div><Label :for="id + '-hint'">识别提示（选填）</Label><Input :id="id + '-hint'" v-model="hint" maxlength="120" :disabled="disabled || busy" placeholder="如：识别品牌、型号和外观" /></div>
     </div>
     <button type="button" class="outline" :disabled="disabled || busy || !file" @click="recognize"><Icon v-if="busy" icon="lucide:loader-circle" class="animate-spin" />{{ busy ? '正在识别，请稍候…' : fileId ? '重新识别（复用已上传图片）' : '识别商品信息' }}</button>

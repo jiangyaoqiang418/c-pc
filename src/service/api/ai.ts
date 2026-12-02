@@ -1,3 +1,4 @@
+import { imageUploadType, convertAvif } from '@/utils/avif-upload';
 import { handleLogoutMessage, realUserRequest } from '@/service/request';
 import { ACCESS_TOKEN_KEY, getAccessToken, getAcceptedAccessToken } from '@/service/request/token';
 import { readEventStream } from '@/service/request/stream';
@@ -170,7 +171,8 @@ export async function fetchAiWelcome(signal?: AbortSignal) {
 export async function uploadAiImage(file: File, signal?: AbortSignal) {
   const owner = getAcceptedAccessToken();
   if (!owner) throw new Error('请先登录后上传图片');
-  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) throw new Error('请选择 5MB 以内的 JPG、PNG 或 WebP 图片');
+  if (!['image/jpeg','image/png','image/webp', 'image/avif'].includes(imageUploadType(file)) || !file.size || file.size > 5 * 1024 * 1024) throw new Error('请选择 5MB 以内的 JPG、PNG、WebP 或 AVIF 图片');
+  if (imageUploadType(file) === 'image/avif') file = await convertAvif(file, 20_000_000);
   const image = await createImageBitmap(file).catch(() => { throw new Error('图片无法解码，请重新选择'); });
   const pixels = image.width * image.height; image.close();
   if (pixels > 20_000_000) throw new Error('图片不能超过 2000 万像素');

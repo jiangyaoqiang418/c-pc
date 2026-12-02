@@ -165,7 +165,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         @compositionend="composing = false"
         @keydown.enter="onSearchKeydown"
       />
-      <input ref="imageInput" type="file" hidden accept="image/jpeg,image/png,image/webp" @change="imageSearch" />
+      <input ref="imageInput" type="file" hidden accept="image/jpeg,image/png,image/webp,image/avif,.avif" @change="imageSearch" />
       <button type="button" class="image-search-button" :disabled="imageUploading" :aria-busy="imageUploading" aria-label="上传图片搜索商品" :title="imageUploading ? '正在上传图片…' : '以图搜索商品'" @click="user.isLoggedIn ? imageInput?.click() : router.push({path:'/auth/login',query:{redirect:route.fullPath}})"><Icon :icon="imageUploading ? 'lucide:loader-circle' : 'lucide:camera'" :class="{ 'animate-spin motion-reduce:animate-none': imageUploading }" aria-hidden="true" /></button>
       <button type="submit" class="search-btn" aria-label="搜索" :disabled="imageUploading">
         <span>搜索</span>

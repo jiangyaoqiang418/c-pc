@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageUploadType } from '@/utils/avif-upload';
 import { Icon } from '@iconify/vue';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -51,7 +52,7 @@ async function onPhotoSelected(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file || props.submitting || uploading.value) return;
-  if (!file.type.startsWith('image/')) {
+  if (!imageUploadType(file).startsWith('image/')) {
     Message.warning('请选择图片文件');
     return;
   }
@@ -108,7 +109,7 @@ const submitDisabledReason = computed(() => props.blockedReason || (props.submit
     </div>
     <div class="field"><Label for="review-content">写下你的使用感受 <small>选填</small></Label><Textarea id="review-content" v-model="form.content" :disabled="submitting" maxlength="1000" rows="5" placeholder="商品有哪些让你满意的细节？实际使用感受如何？也可以聊聊买手的服务。" /><div class="editor-note"><span>真实的体验，比完美的措辞更有帮助</span><small class="word-count">{{ form.content.length }} / 1000</small></div></div>
     <div class="field"><div class="photo-heading"><span class="field-label">晒出好物 <small>选填</small></span><small>{{ form.photoUrls.length }} / {{ MAX_PHOTOS }} 张</small></div><p class="photo-hint">分享实拍细节，让你的评价更有参考价值。</p>
-      <input ref="fileInputRef" class="file-input" type="file" accept="image/*" :disabled="submitting || uploading" @change="onPhotoSelected" />
+      <input ref="fileInputRef" class="file-input" type="file" accept="image/*,image/avif,.avif" :disabled="submitting || uploading" @change="onPhotoSelected" />
       <div class="photos"><div v-for="(u, i) in form.photoUrls" :key="`${u}:${i}`" class="photo-item"><button type="button" class="preview" :aria-label="`预览评价图片 ${i + 1}`" @click="previewIndex = i; previewOpen = true"><img :src="u" :alt="`评价图片 ${i + 1}`" @error="setImageFallback" /></button><button class="remove" type="button" :disabled="submitting" :aria-label="`删除评价图片 ${i + 1}`" :title="`删除评价图片 ${i + 1}`" @click="removePhoto(i)"><Icon :icon="reviewIcons['x']" width="14" /></button></div><button v-if="form.photoUrls.length < MAX_PHOTOS" class="add" type="button" aria-label="上传评价图片" :disabled="uploading || submitting" @click="choosePhoto"><Icon :icon="reviewIcons[uploading ? 'loader-circle' : 'camera']" width="22" :class="{ 'animate-spin': uploading }" /><span>{{ uploading ? '上传中…' : '上传图片' }}</span></button></div>
     </div>
     <footer class="actions"><p><Icon :icon="reviewIcons['info']" width="16" />评价提交后不可修改，请确认后提交。</p><TooltipProvider><Tooltip><TooltipTrigger as-child><span :tabindex="submitDisabledReason ? 0 : undefined"><button type="button" class="primary submit-review" :disabled="!!submitDisabledReason" @click="submit">{{ submitting ? '提交中…' : '提交评价' }}<Icon :icon="reviewIcons['arrow-up-right']" width="18" /></button></span></TooltipTrigger><TooltipContent v-if="submitDisabledReason">{{ submitDisabledReason }}</TooltipContent></Tooltip></TooltipProvider></footer>

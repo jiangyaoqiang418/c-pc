@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageUploadType } from '@/utils/avif-upload';
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { Editor, EditorContent } from '@tiptap/vue-3';
 import StarterKit from '@tiptap/starter-kit';
@@ -100,7 +101,7 @@ async function uploadImage(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file || props.disabled || uploading.value) return;
-  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'].includes(file.type)) return Message.warning('仅支持 JPG、PNG、WebP、GIF、AVIF、BMP 图片');
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'].includes(imageUploadType(file))) return Message.warning('仅支持 JPG、PNG、WebP、GIF、AVIF、BMP 图片');
   if (file.size > 10 * 1024 * 1024) return Message.warning('图片不能超过 10MB');
   if ((props.modelValue.match(/<img\b/gi) || []).length >= 30) return Message.warning('详情最多插入 30 张图片');
   const operation = ++uploadVersion;

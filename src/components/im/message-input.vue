@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageUploadType } from '@/utils/avif-upload';
 import { Icon } from '@iconify/vue';
 import UmIcon from '@/components/common/um-icon.vue';
 import { Textarea } from '@/components/ui/textarea';
@@ -327,7 +328,7 @@ async function onImageSelected(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file || props.disabled || props.submitting || mediaBusy.value) return;
-  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'].includes(file.type)) {
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'].includes(imageUploadType(file))) {
     Message.warning('请选择 JPG、PNG、WebP、GIF、AVIF 或 BMP 图片');
     return;
   }

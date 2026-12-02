@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageUploadType } from '@/utils/avif-upload';
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import ReferenceEditor from "@/components/detail-studio/reference-editor.vue";
@@ -35,10 +36,10 @@ async function upload(e: Event, reference: boolean) {
       throw Error("商品原图最多 6 张，参考图最多 3 张");
     for (const f of files) {
       if (
-        !["image/png", "image/jpeg", "image/webp"].includes(f.type) ||
+        !["image/png", "image/jpeg", "image/webp", 'image/avif'].includes(imageUploadType(f)) ||
         f.size > 8 * 1024 * 1024
       )
-        throw Error("请上传 8 MB 以内的 PNG、JPEG 或 WebP");
+        throw Error("请上传 8 MB 以内的 PNG、JPEG、WebP 或 AVIF");
       const image = await uploadFile(f, "PRODUCT");
       if (reference)
         refs.value.push({ url: image.url, role: "style", note: "" });
@@ -109,7 +110,7 @@ async function generate() {
           >商品原图 · 用于识别外观与生成相册<input
             type="file"
             multiple
-            accept="image/png,image/jpeg,image/webp"
+            accept="image/png,image/jpeg,image/webp,image/avif,.avif"
             @change="upload($event, false)"
         /></label>
         <div class="thumbs">
@@ -126,7 +127,7 @@ async function generate() {
           >参考图 · 可选<input
             type="file"
             multiple
-            accept="image/png,image/jpeg,image/webp"
+            accept="image/png,image/jpeg,image/webp,image/avif,.avif"
             @change="upload($event, true)"
         /></label>
         <div class="thumbs">

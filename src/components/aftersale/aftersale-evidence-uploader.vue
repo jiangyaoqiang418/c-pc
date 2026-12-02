@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageUploadType } from '@/utils/avif-upload';
 import { Icon } from '@iconify/vue';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -71,7 +72,7 @@ async function uploadFiles(files: File[]) {
   if (!files.length || props.disabled || uploading.value) return;
 
   const available = Math.max(0, props.max - props.modelValue.length);
-  const supported = files.filter(file => ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'].includes(file.type));
+  const supported = files.filter(file => ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'].includes(imageUploadType(file)));
   if (supported.length !== files.length) Message.warning('仅支持 JPG、PNG、WebP、GIF、AVIF、BMP 图片，其他文件未上传');
   if (supported.length > available) Message.warning(`最多还能添加 ${available} 张图片，超出的文件未上传`);
   const picked = supported.slice(0, available);
