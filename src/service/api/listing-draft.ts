@@ -21,22 +21,15 @@ export const startListing = (
     input,
     files,
   });
-export const listListings = (beforeId?: string) =>
-  realOrderRequest.get<
-    {
-      id: string;
-      title: string;
-      status: string;
-      progress: number;
-      stage: string;
-    }[]
-  >(prefix + "/list", { params: { beforeId } });
+export interface DraftRow { id:string; title:string; status:string; stage?:string; version:number }
+export const listListings = (page:number) => realOrderRequest.get<{records:DraftRow[];total:number;page:number;size:number}>(prefix+'/page',{params:{page}});
+export const deleteListing = (row:DraftRow) => realOrderRequest.post(prefix+'/delete',{id:row.id,version:row.version});
 export const saveListing = (
   id: string,
   version: number,
   edits: BuyerProductDraft,
 ) => realOrderRequest.post(prefix + "/save", { id, version, edits });
-export async function loadListing(id: string) {
+export async function loadListing(id: string, preview = false) {
   const row = await realOrderRequest.get<{
     title: string;
     version: number;
@@ -44,7 +37,7 @@ export async function loadListing(id: string) {
     edits_json?: string;
     task: Api.DetailStudio.Task;
   }>(prefix + "/detail", { params: { id } });
-  if (["QUEUED", "RUNNING"].includes(row.task.status))
+  if (!preview && ["QUEUED", "RUNNING"].includes(row.task.status))
     throw Error("商品草稿正在后台生成，请在商品管理中查看进度。");
   const result = JSON.parse(row.task.resultJson || "{}");
   const fields = result.plan?.listingFields;
@@ -72,7 +65,7 @@ export async function loadListing(id: string) {
     ),
   };
   const notes: string[] = [];
-  if (fields && !saved) {
+  if (!preview && fields && !saved) {
     if (fields.brand) {
       const brands = await fetchBrandsPage({ keyword: fields.brand }).catch(
         () => undefined,
