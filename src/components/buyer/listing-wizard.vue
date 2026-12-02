@@ -2,6 +2,7 @@
 import { imageUploadType } from '@/utils/avif-upload';
 import { ref } from "vue";
 import { useRouter } from "vue-router";
+import { MAX_REFERENCE_IMAGES } from "@/service/api/detail-studio";
 import ReferenceEditor from "@/components/detail-studio/reference-editor.vue";
 import {
   fetchCreateCategoryOptions,
@@ -29,11 +30,9 @@ async function upload(e: Event, reference: boolean) {
   busy.value = true;
   error.value = "";
   try {
-    if (
-      files.length + (reference ? refs.value.length : products.value.length) >
-      (reference ? 3 : 6)
-    )
-      throw Error("商品原图最多 6 张，参考图最多 3 张");
+    const remaining = reference ? MAX_REFERENCE_IMAGES - refs.value.length : 6 - products.value.length;
+    if (files.length > remaining)
+      throw Error(`本次最多还可添加 ${remaining} 张${reference ? "参考图" : "商品原图"}，请重新选择。`);
     for (const f of files) {
       if (
         !["image/png", "image/jpeg", "image/webp", 'image/avif'].includes(imageUploadType(f)) ||
@@ -124,7 +123,8 @@ async function generate() {
           </button>
         </div>
         <label
-          >参考图 · 可选<input
+          >参考图 · 可选（{{ refs.length }}/{{ MAX_REFERENCE_IMAGES }} 张，可多选或分批添加）<input
+            :disabled="refs.length >= MAX_REFERENCE_IMAGES"
             type="file"
             multiple
             accept="image/png,image/jpeg,image/webp,image/avif,.avif"

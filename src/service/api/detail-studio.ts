@@ -1,4 +1,5 @@
 import { realOrderRequest } from '@/service/request';
+export const MAX_REFERENCE_IMAGES = 10;
 const prefix = '/detail-studio';
 export const fetchDetailCapability = () => realOrderRequest.get<Api.DetailStudio.Capability>(prefix + '/capability');
 export const fetchDetailRevision = (id: string) => realOrderRequest.get<Api.DetailStudio.Revision>(prefix + '/designs/detail', { params: { id } });

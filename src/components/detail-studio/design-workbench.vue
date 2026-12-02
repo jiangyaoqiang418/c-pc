@@ -66,7 +66,7 @@ async function upload(event: Event) {
   const input = event.target as HTMLInputElement, files = Array.from(input.files || []); input.value = '';
   submitting.value = true;
   try {
-    if (files.length > 3 - assets.value.length) throw new Error('每个商品最多使用 3 张参考图，请减少本次选择的数量。');
+    if (files.length > api.MAX_REFERENCE_IMAGES - assets.value.length) throw new Error(`本次最多还可添加 ${api.MAX_REFERENCE_IMAGES - assets.value.length} 张参考图，请重新选择。`);
     for (const file of files) {
       if (!['image/png', 'image/jpeg', 'image/webp', 'image/avif'].includes(imageUploadType(file)) || file.size > 8 * 1024 * 1024) throw new Error('参考图须为 PNG、JPEG、WebP 或 AVIF，单张不超过8MB');
       const value = await uploadFile(file, 'PRODUCT'); assets.value.push({ url: value.url, role: 'style', note: '' });
@@ -110,7 +110,7 @@ onBeforeUnmount(() => { alive = false; epoch++; if (timer) clearTimeout(timer); 
       <aside class="materials">
         <h4>01 · 商品与参考</h4><p>已读取商品名称、参数、规格及 {{ images.length }} 张商品图。</p>
         <div class="product-images"><img v-for="url in images" :key="url" :src="url" alt="商品原图" /></div>
-        <label>添加参考图（{{ assets.length }}/3，可多选）<input type="file" accept="image/png,image/jpeg,image/webp,image/avif,.avif" multiple :disabled="locked || assets.length >= 3" @change="upload" /></label>
+        <label>添加参考图（{{ assets.length }}/{{ api.MAX_REFERENCE_IMAGES }}，可多选）<input type="file" accept="image/png,image/jpeg,image/webp,image/avif,.avif" multiple :disabled="locked || assets.length >= api.MAX_REFERENCE_IMAGES" @change="upload" /></label>
         <article v-for="(asset, i) in assets" :key="i" class="asset">
           <button type="button" :disabled="locked" @click="editingReference = i"><img :src="asset.url" alt="" style="height:48px;width:64px;object-fit:contain;vertical-align:middle" /> 编辑参考图 {{ i + 1 }}</button>
           <small>{{ asset.region ? '已圈选区域' : '整张图片' }} · {{ {style:'整体风格',composition:'构图排版',identity:'商品外观',facts:'参数资料'}[asset.role] }}</small>
