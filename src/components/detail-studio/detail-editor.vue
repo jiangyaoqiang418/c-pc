@@ -10,9 +10,13 @@ import { blankPage, newDocument, palette, parseScene, textLines, uid } from './s
 import * as api from '@/service/api/detail-studio';
 import { uploadFile } from '@/service/api/product';
 
-const props = defineProps<{ loadCapability?: () => Promise<Api.DetailStudio.Capability>; modelValue?: string; revisionId?: string; documentKey?: string; title: string; productImages?: string[]; productParameters?: Api.RealProduct.ProductParameter[]; productContext?: Record<string, unknown>; disabled?: boolean }>();
+const props = defineProps<{ initialTask?: {id:string;title:string}; initialIntroduction?:string; loadCapability?: () => Promise<Api.DetailStudio.Capability>; modelValue?: string; revisionId?: string; documentKey?: string; title: string; productImages?: string[]; productParameters?: Api.RealProduct.ProductParameter[]; productContext?: Record<string, unknown>; disabled?: boolean }>();
 const emit = defineEmits<{ change: [value: { sourceJson: string; designRevisionId?: string; designDocumentKey: string; description?: string }]; busy: [value: boolean] }>();
 const doc = ref(parseScene(props.modelValue) || newDocument());
+if (!props.modelValue && props.initialTask) {
+  doc.value.studioBinding = props.initialTask;
+  doc.value.introduction = props.initialIntroduction;
+}
 const documentKey = ref(props.documentKey || uid());
 const revision = ref(props.revisionId);
 const saved = ref(props.modelValue || '');

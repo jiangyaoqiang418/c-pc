@@ -109,6 +109,8 @@ export async function loadListing(id: string) {
   return {
     id,
     version: Number(row.version),
+    binding:result.plan ? {id, title:saved?.form.title || form.title} : undefined,
+    introduction:fields?.description as string | undefined,
     notes,
     form: { ...form, ...saved?.form },
     files: saved?.imageFiles || files,
