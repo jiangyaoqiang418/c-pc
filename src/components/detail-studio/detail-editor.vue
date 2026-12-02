@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Stage, Layer, Rect, Text as KText, Line, Transformer } from 'vue-konva';
 import type Konva from 'konva';
 import CanvasImage from './canvas-image.vue';
+import DesignWorkbench from './design-workbench.vue';
 import DetailScene from './detail-scene.vue';
 import { blankPage, newDocument, palette, parseScene, textLines, uid } from './scene';
 import * as api from '@/service/api/detail-studio';
@@ -19,28 +20,15 @@ const page = computed(() => doc.value.pages[index.value] || doc.value.pages[0]);
 const selected = computed(() => page.value.nodes.find(n => n.id === selectedId.value));
 const history = ref<string[]>([]), future = ref<string[]>([]);
 const stage = ref<{ getNode(): Konva.Stage }>(), transformer = ref<{ getNode(): Konva.Transformer }>();
+const editorView = ref<'design' | 'canvas'>(props.modelValue ? 'canvas' : 'design');
 const error = ref(''), busy = ref(false), preview = ref(false), mobile = ref(false);
 const canvasHost = ref<HTMLElement>(), scale = ref(.65);
 const fileInput = ref<HTMLInputElement>();
 let replaceImageId = '';
 function chooseImage(replace = false) { replaceImageId = replace ? selectedId.value : ''; fileInput.value?.click(); }
 const capability = ref<Api.DetailStudio.Capability>();
-const task = ref<Api.DetailStudio.Task | null>();
-const taskStatusLabels: Record<Api.DetailStudio.Task['status'], string> = { QUEUED: '排队中', RUNNING: '生成中', COMPLETED: '已完成', FAILED: '暂未完成', CANCELLED: '已中止', PARTIAL: '部分完成，可应用已生成内容', NEEDS_INPUT: '待补充资料' };
-const generationMode = ref<'image' | 'mixed'>('image');
-const generationTheme = ref<'auto' | 'dark' | 'light' | 'warm'>('auto');
-const referenceLinks = ref(''), referenceImages = ref<string[]>([]);
-const brief = ref('旗舰店风格，突出商品卖点，简洁清晰。符合品牌设计语言和设计美学'), language = ref('简体中文'), count = ref(4);
 const brush = ref('#b9c8ff'), brushSize = ref(8);
-const taskMatchesProduct = computed(() => !!task.value && doc.value.generationTask?.id === task.value.id && doc.value.generationTask.documentKey === documentKey.value && doc.value.generationTask.productTitle === props.title.trim());
-const referenceSummary = computed(() => {
-  if (!taskMatchesProduct.value || !task.value?.resultJson) return '';
-  try { const value = JSON.parse(task.value.resultJson).referenceSummary; return typeof value === 'string' ? value : ''; }
-  catch { return ''; }
-});
-let taskEpoch = 0;
-const generating = computed(() => taskMatchesProduct.value && task.value && ['QUEUED', 'RUNNING'].includes(task.value.status));
-let alive = true, observer: ResizeObserver | undefined, timer: ReturnType<typeof setTimeout> | undefined, drawing: Api.DetailStudio.Node | undefined;
+let alive = true, observer: ResizeObserver | undefined, drawing: Api.DetailStudio.Node | undefined;
 function publish() { emit('change', { sourceJson: JSON.stringify(doc.value), designRevisionId: revision.value, designDocumentKey: documentKey.value }); }
 function remember() { history.value.push(JSON.stringify(doc.value)); if (history.value.length > 40) history.value.shift(); future.value = []; }
 function mutate(action: () => void) { if (props.disabled || busy.value) return; remember(); action(); publish(); }
@@ -78,17 +66,6 @@ async function upload(event: Event) {
   const files = Array.from((event.target as HTMLInputElement).files || []); (event.target as HTMLInputElement).value = '';
   await run(async () => { remember(); for (const file of (replaceImageId ? files.slice(0, 1) : files)) { const result = await uploadFile(file, 'PRODUCT'); const uploadedImage = new Image(); uploadedImage.src = result.url; await uploadedImage.decode(); const imageHeight = Math.min(page.value.height - 240, 670 * uploadedImage.height / uploadedImage.width); if (!alive) return; const replacing = page.value.nodes.find(n => n.id === replaceImageId); if (replacing) { replacing.src = result.url; replacing.cropX = replacing.cropY = 0; replacing.cropWidth = replacing.cropHeight = 1; continue; } page.value.nodes.push({ id: uid(), type: 'image', x: 40, y: 220, width: Math.min(670, imageHeight * uploadedImage.width / uploadedImage.height), height: imageHeight, rotation: 0, fill: 'transparent', src: result.url }); } publish(); }).catch(() => {});
 }
-async function uploadReferences(event: Event) {
-  const files = Array.from((event.target as HTMLInputElement).files || []);
-  (event.target as HTMLInputElement).value = '';
-  await run(async () => {
-    for (const file of files.slice(0, 3 - referenceImages.value.length)) {
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) throw new Error('参考图须为 PNG/JPEG/WebP，单张最多8MB');
-      const uploaded = await uploadFile(file, 'PRODUCT');
-      if (alive) referenceImages.value.push(uploaded.url);
-    }
-  }).catch(() => {});
-}
 async function exportDescription(): Promise<string> {
   // Raster output uses the exact same SVG renderer as storefront and preview.
   const host = document.createElement('div'); document.body.appendChild(host);
@@ -120,58 +97,25 @@ async function save() {
     revision.value = result.id; saved.value = sourceJson; emit('change', { sourceJson, designRevisionId: result.id, designDocumentKey: documentKey.value, description });
   }); return revision.value;
 }
-async function generate(scope: 'all' | 'screen' | 'text' = 'all') {
-  if (!capability.value?.enabled || busy.value || props.disabled || generating.value) return;
-  if (scope !== 'text' && !props.productImages?.length) { error.value = '请先在商品信息中上传商品实拍图或官方产品图，助手会自动引用，确保外观一致。'; return; }
-  const epoch = ++taskEpoch;
-  const productTitle = props.title.trim();
-  const key = documentKey.value;
-  if (timer) clearTimeout(timer);
-  task.value = null;
-  delete doc.value.generationTask;
-  publish();
-  await run(async () => { const created = await api.createDetailTask({ requestKey: uid(), inputJson: JSON.stringify({ name: props.title, facts: [JSON.stringify(props.productContext || {}), ...(props.productParameters || []).map(p => `${p.name}：${p.value}${p.explanation ? '（' + p.explanation + '）' : ''}`)].join('\n').slice(0, 18000), brief: brief.value, referenceLinks: referenceLinks.value.split(/\s+/).filter(Boolean).slice(0, 3), referenceImages: referenceImages.value, language: language.value, count: scope === 'all' ? count.value : 1, action: scope === 'text' ? 'edit_text' : 'generate', targetPageId: scope === 'all' ? undefined : page.value.id, targetNodeId: scope === 'text' ? selectedId.value : undefined, currentPage: scope === 'text' ? page.value : undefined, theme: scope === 'all' ? generationTheme.value : doc.value.theme, mode: scope === 'text' ? doc.value.mode : generationMode.value, images: [...new Set(props.productImages || [])].slice(0, 6) }) }); if (!alive || epoch !== taskEpoch) return; doc.value.generationTask = { id: created.id, documentKey: key, productTitle }; task.value = created; publish(); schedulePoll(); }).catch(() => {});
-}
-function schedulePoll() { if (timer) clearTimeout(timer); if (alive && generating.value) timer = setTimeout(poll, 2000); }
-watch(taskMatchesProduct, () => schedulePoll());
-async function poll() {
-  const id = task.value?.id, epoch = taskEpoch;
-  if (!id || !taskMatchesProduct.value) return;
-  try { const result = await api.fetchDetailTask(id); if (alive && epoch === taskEpoch && task.value?.id === id && taskMatchesProduct.value) task.value = result; }
-  catch { if (alive && epoch === taskEpoch) error.value = '任务进度暂时无法读取，可稍后刷新；后台任务继续执行。'; }
-  finally { if (epoch === taskEpoch) schedulePoll(); }
-}
-async function cancel() {
-  const id = task.value?.id, epoch = taskEpoch;
-  if (!id || !taskMatchesProduct.value) return;
-  try { const result = await api.cancelDetailTask(id); if (alive && epoch === taskEpoch && task.value?.id === id) task.value = result; }
-  catch (e) { if (alive && epoch === taskEpoch) error.value = (e as Error).message; }
-}
-function applyResult() { if (!taskMatchesProduct.value || !task.value?.resultJson) return; const result = parseScene(task.value.resultJson)!; const target = result.targetPageId ? doc.value.pages.findIndex(p => p.id === result.targetPageId) : -1; if (result.targetPageId && target < 0) { error.value = '原画布已删除，未覆盖当前内容。'; return; } mutate(() => { if (target >= 0) { result.pages[0].id = result.targetPageId!; doc.value.pages.splice(target, 1, result.pages[0]); index.value = target; } else { result.generationTask = doc.value.generationTask; doc.value = result; index.value = 0; } selectedId.value = ''; }); }
 onMounted(async () => {
   observer = new ResizeObserver(entries => scale.value = Math.min(1, Math.max(.25, (entries[0].contentRect.width - 24) / 750))); if (canvasHost.value) observer.observe(canvasHost.value);
-  const epoch = taskEpoch;
   try {
     capability.value = await (props.loadCapability ? props.loadCapability() : api.fetchDetailCapability());
-    if (props.revisionId) { const r = await api.fetchDetailRevision(props.revisionId); if (!alive || epoch !== taskEpoch) return; documentKey.value = r.documentKey; }
-    const binding = doc.value.generationTask;
-    if (capability.value.enabled && binding && binding.documentKey === documentKey.value && binding.productTitle === props.title.trim()) {
-      const restored = await api.fetchDetailTask(binding.id);
-      if (!alive || epoch !== taskEpoch) return;
-      task.value = restored; schedulePoll();
-    }
-  } catch (e) { if (alive && epoch === taskEpoch) error.value = (e as Error).message; }
+    if (props.revisionId) { const r = await api.fetchDetailRevision(props.revisionId); if (alive) documentKey.value = r.documentKey; }
+  } catch (e) { if (alive) error.value = (e as Error).message; }
 });
-onBeforeUnmount(() => { alive = false; taskEpoch++; observer?.disconnect(); if (timer) clearTimeout(timer); });
+watch(canvasHost, element => { observer?.disconnect(); if (element) observer?.observe(element); });
+onBeforeUnmount(() => { alive = false; observer?.disconnect(); });
 defineExpose({ save });
 </script>
 <template>
   <div class="studio">
-    <header class="studio-header"><div><strong>商品详情设计工作室</strong><small>750px 设计宽度 · 顾客端等比展示 · 源图层可再次编辑</small></div><button type="button" @click="preview = !preview">{{ preview ? '返回编辑' : '预览详情' }}</button><button type="button" :disabled="busy || disabled" @click="save().catch(() => {})">{{ busy ? '正在处理…' : '保存画布' }}</button></header>
+    <header class="studio-header"><div><strong>商品详情设计工作室</strong><small>750px 设计宽度 · 顾客端等比展示 · 源图层可再次编辑</small></div><button type="button" @click="editorView = 'canvas'; preview = !preview">{{ preview ? '返回编辑' : '预览详情' }}</button><button type="button" :disabled="busy || disabled" @click="save().catch(() => {})">{{ busy ? '正在处理…' : '保存画布' }}</button></header>
+    <nav v-if="capability?.enabled" class="controls"><button type="button" :class="{ active: editorView === 'design' }" @click="editorView = 'design'">AI 设计工作台</button><button type="button" :class="{ active: editorView === 'canvas' }" @click="editorView = 'canvas'">画布编辑与预览</button></nav>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <div class="controls" :inert="busy || disabled"><label>统一主题 <select :value="doc.theme" :disabled="disabled || busy" @change="applyTheme"><option value="dark">深色科技</option><option value="light">明亮简洁</option><option value="warm">温暖质感</option></select></label><label>展示方式 <select v-model="doc.mode" :disabled="disabled || busy" @change="publish"><option value="mixed">图片＋可读文字</option><option value="image">纯图片</option></select></label><button type="button" @click="mobile = !mobile">{{ mobile ? '切换 PC' : '检查 H5' }}</button><button type="button" @click="unifyTransitions">统一整页衔接</button><span>{{ saved === JSON.stringify(doc) ? '已保存' : '有未保存修改' }}</span></div>
-    <div v-if="preview" class="scene-preview" :class="{ mobile }"><DetailScene :document="doc" /></div>
-    <div v-else class="workspace" :inert="busy || disabled">
+    <div v-show="!capability?.enabled || editorView === 'canvas'" class="controls" :inert="busy || disabled"><label>统一主题 <select :value="doc.theme" :disabled="disabled || busy" @change="applyTheme"><option value="dark">深色科技</option><option value="light">明亮简洁</option><option value="warm">温暖质感</option></select></label><label>展示方式 <select v-model="doc.mode" :disabled="disabled || busy" @change="publish"><option value="mixed">图片＋可读文字</option><option value="image">纯图片</option></select></label><button type="button" @click="mobile = !mobile">{{ mobile ? '切换 PC' : '检查 H5' }}</button><button type="button" @click="unifyTransitions">统一整页衔接</button><span>{{ saved === JSON.stringify(doc) ? '已保存' : '有未保存修改' }}</span></div>
+    <div v-if="preview" v-show="!capability?.enabled || editorView === 'canvas'" class="scene-preview" :class="{ mobile }"><DetailScene :document="doc" /></div>
+    <div v-else v-show="!capability?.enabled || editorView === 'canvas'" class="workspace" :inert="busy || disabled">
       <aside class="pages"><button v-for="(p, i) in doc.pages" :key="p.id" type="button" :class="{ active: index === i }" @click="index = i; selectedId = ''">{{ String(i + 1).padStart(2, '0') }} / {{ p.height }}px</button><button type="button" @click="addPage">＋ 添加画布</button><button type="button" @click="duplicatePage">复制本屏</button><button type="button" @click="movePage(-1)">上移</button><button type="button" @click="movePage(1)">下移</button><button type="button" @click="deletePage">删除本屏</button></aside>
       <div ref="canvasHost" class="canvas-host"><nav class="tools"><button type="button" @click="tool = 'select'" :class="{ active: tool === 'select' }">选择</button><button type="button" @click="addNode('text')">文字</button><button type="button" @click="chooseImage()">上传图片</button><button type="button" @click="addNode('rect')">色块</button><button type="button" @click="tool = 'draw'" :class="{ active: tool === 'draw' }">画笔</button><button type="button" :disabled="!history.length" @click="undo">撤销</button><button type="button" :disabled="!future.length" @click="redo">重做</button></nav>
         <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="upload" />
@@ -191,7 +135,7 @@ defineExpose({ save });
         <p v-else>选择图层后编辑。文字建议不小于 28px，保证手机可读。</p>
       </aside>
     </div>
-    <details v-if="capability?.enabled" class="ai-panel" :inert="busy || disabled" open><summary>智能详情页设计助手</summary><p>商品主图用于保持真实外观，参考截图用于分析配色、版式、字号与信息密度，不照搬价格、商家信息和其他型号参数。默认整屏图文一体生成，每屏先出初稿，由设计模型看图审视后制作精修稿，再对比择优。检查商品形态、图中文字与整页风格；每屏最多生成两版，耗时和模型用量会增加。未通过的屏明确标记，不以空白页代替。</p><p>已自动读取当前商品名称、品牌、分类、参数、规格和商品图，无需重复填写。</p><label>版式参考截图（选填，最多3张）<input type="file" accept="image/png,image/jpeg,image/webp" multiple :disabled="busy || !!generating" @change="uploadReferences" /></label><div class="reference-thumbnails"><button v-for="(url, i) in referenceImages" :key="url" type="button" :disabled="busy || !!generating" @click="referenceImages.splice(i, 1)"><img :src="url" alt="版式参考图" width="80" />移除</button></div><div class="ai-fields"><label>参考链接（选填）<textarea v-model="referenceLinks" placeholder="官网或商品参数链接，不填则自动检索" /></label><label>生成方式<select v-model="generationMode"><option value="image">整屏图文一体（推荐）</option><option value="mixed">分层图片与可编辑文字</option></select><small>整屏模式由模型直接设计图片内的文字和版式；图片内文字需重新生成修改，可另外叠加文字、上传图片或画笔编辑。</small></label><label>设计主题<select v-model="generationTheme"><option value="auto">自动参考截图与品牌风格</option><option value="light">明亮简洁</option><option value="dark">深色科技</option><option value="warm">温暖质感</option></select></label><label>设计要求<textarea v-model="brief" /></label><label>语言<input v-model="language" /></label><label>屏数<input v-model.number="count" type="number" min="1" max="12" /></label></div><button type="button" :disabled="!capability?.enabled || busy || disabled || !!generating" @click="generate('all')">一键生成商品详情</button><button type="button" :disabled="!capability?.enabled || busy || disabled || !!generating" @click="generate('screen')">只重新生成当前屏</button><button v-if="selected?.type === 'text'" type="button" :disabled="!capability?.enabled || busy || disabled || !!generating" @click="generate('text')">按设计要求改写选中文字</button><button v-if="generating" type="button" @click="cancel">中止任务</button><p v-if="taskMatchesProduct && task">任务 {{ taskStatusLabels[task.status] }} · 已完成 {{ task.progress }} 屏 {{ task.errorMessage }}</p><p v-if="referenceSummary">本次参考采用：{{ referenceSummary }}</p><button v-if="taskMatchesProduct && task?.resultJson" type="button" :disabled="!!generating || busy || disabled" @click="applyResult">{{ task.status === 'PARTIAL' ? '应用已完成屏（未通过的屏不包含在内，可撤销）' : '将生成结果应用到画布（替换当前内容，可撤销）' }}</button><p>生成在后台执行，离开页面不会中止。生成结果不会自动覆盖你正在编辑的画布。</p></details>
+    <DesignWorkbench v-if="capability?.enabled" v-show="editorView === 'design'" :title="title" :document-key="documentKey" :images="productImages || []" :facts="[JSON.stringify(productContext || {}), ...(productParameters || []).map(p => `${p.name}：${p.value}`)].join('\n')" :binding="doc.studioBinding" :disabled="disabled || busy" @bind="value => { doc.studioBinding = value; publish(); }" @apply="value => mutate(() => { value.studioBinding = doc.studioBinding; doc = value; index = 0; selectedId = ''; editorView = 'canvas'; })" />
   </div>
 </template>
 <style scoped>

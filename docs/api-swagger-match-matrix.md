@@ -264,3 +264,6 @@ AI 会话增量以 2026-10-27 新文档和实时 user/admin OpenAPI 为准：C-P
 - OrderDTO 新增 canApplyAftersale、aftersaleUnavailableReason、availableAftersaleTypes。订单、三方群和申请页以服务端权限为准；已完成订单可申请，退款审核通过后先 PAYING，钱包成功后再完成。
 
 2026-11-07：上述交互复用商品图片上传、私有 AI 图片上传、识图预填以及订单组付款结果查询接口，无新增请求字段。聊天卡片复制业务订单号，不以数据库主键代替。
+### 详情设计分步任务
+
+沿用 `/detail-studio/tasks/create`、`detail`、`cancel` 和画布版本保存接口。任务输入增加 `studioAction`、`parentTaskId`、`referenceAssets`、`selections`、`lockedScreens`、`editScreen`、`editInstruction`、`editRegion`。Java 注入可信 `resumeDocument`，客户端不能提交该字段。规划完成时允许任务结果 pages 为空；保存商品画布仍要求至少一屏，schemaVersion 保持 1。
