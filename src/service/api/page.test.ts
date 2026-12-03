@@ -2688,3 +2688,58 @@ describe('VIP exact integer values', () => {
     expect(readPointInteger(undefined, 'threshold', true)).toBeUndefined();
   });
 });
+
+describe('AI 草稿参数摘要', () => {
+  const pairs = [
+    ['处理器型号', 'A20 Pro'], ['屏幕尺寸', '6.3英寸'], ['屏幕材质', 'OLED全面屏'],
+    ['屏幕分辨率', 'FHD+'], ['主摄像素', '4800万像素'], ['超广角像素', '4800万像素'],
+  ];
+  const parameters = pairs.map(([name, value]) => ({
+    name, value, groupName: '核心参数', highlighted: true, evidence: name + ' ' + value,
+    sources: [{ referenceIndex: 1, evidence: name + ' ' + value, region: [0, 0, 1, .5] }],
+  }));
+  const row = {
+    title: 'phone', version: 1, files_json: '[]',
+    task: { status: 'COMPLETED', resultJson: JSON.stringify({
+      plan: { listingFields: { title: 'phone', parameters } },
+      warnings: ['参数待核对：充电功率存在不同值'],
+    }) },
+  };
+
+  it('从草稿回填六项摘要，并在详情页按顺序渲染数值和名称', async () => {
+    const { loadListing } = await import('./listing-draft');
+    const { default: ProductParameters } = await import('@/components/product/product-parameters.vue');
+    vi.spyOn(realOrderRequest, 'get').mockResolvedValue(row);
+    const result = await loadListing('123', true);
+    expect(result.form.parameters?.filter(p => p.highlighted)).toHaveLength(6);
+    expect(result.form.parameters?.[0].groupName).toBe('核心参数');
+    expect(result.parameterEvidence[0].sources?.[0].referenceIndex).toBe(1);
+    expect(result.notes).toContain('参数待核对：充电功率存在不同值');
+    const html = await renderToString(createSSRApp(ProductParameters, { parameters: result.form.parameters }));
+    const summary = html.split('aria-label="重点参数"')[1].split('</dl>')[0];
+    let previous = -1;
+    for (const [name, value] of pairs) {
+      const index = summary.indexOf(name);
+      expect(index).toBeGreaterThan(previous);
+      expect(summary).toContain(value);
+      previous = index;
+    }
+  });
+
+  it('保存再打开保留买手手动取消的勾选和改写数值', async () => {
+    const { loadListing } = await import('./listing-draft');
+    const savedParameters = parameters.map((p, i) => i === 0 ? {...p, highlighted: false, value: '手动核实值'} : p);
+    vi.spyOn(realOrderRequest, 'get').mockResolvedValue({
+      ...row, edits_json: JSON.stringify({ form: { parameters: savedParameters } }),
+    });
+    const result = await loadListing('123', true);
+    expect(result.form.parameters?.[0]).toMatchObject({ highlighted: false, value: '手动核实值' });
+    expect(result.parameterEvidence[0].value).toBe('A20 Pro');
+    expect(result.form.parameters?.filter(p => p.highlighted)).toHaveLength(5);
+  });
+
+  it('超过六项摘要在提交前给出提示', () => {
+    expect(() => validateProductDetails([], [...parameters, {...parameters[0], name: '另一项'}])).toThrow('摘要最多展示6项');
+    expect(() => validateProductDetails([], parameters)).not.toThrow();
+  });
+});

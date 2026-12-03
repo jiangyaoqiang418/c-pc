@@ -4,6 +4,14 @@ import type { BuyerProductDraft } from "@/components/buyer/buyer-product-draft";
 import { fetchBrandsPage } from "./brand";
 import { fetchCreateCategoryOptions, type CategoryOption } from "./category";
 type ImageFile = Api.RealProduct.ProductImageDTO;
+export interface ParameterEvidence {
+  name: string;
+  value: string;
+  evidence: string;
+  groupName?: string;
+  highlighted?: boolean;
+  sources?: { referenceIndex: number; evidence: string; region?: number[] | null }[];
+}
 export type Reference = {
   url: string;
   role: "identity" | "facts" | "composition" | "style";
@@ -56,15 +64,18 @@ export async function loadListing(id: string, preview = false) {
     overseasCustoms: false,
     description: plainTextToRichText(fields?.description || ""),
     parameters: (fields?.parameters || []).map(
-      (p: { name: string; value: string; evidence: string }) => ({
+      (p: ParameterEvidence) => ({
         name: p.name,
         value: p.value,
-        groupName: "基本参数",
-        highlighted: false,
+        groupName: p.groupName || "基本参数",
+        highlighted: p.highlighted === true,
       }),
     ),
   };
-  const notes: string[] = [];
+  const notes: string[] = (result.warnings || []).filter(
+    (message: unknown): message is string =>
+      typeof message === "string" && (message.includes("参数") || message.includes("参考图")),
+  );
   if (!preview && fields && !saved) {
     if (fields.brand) {
       const brands = await fetchBrandsPage({ keyword: fields.brand }).catch(
@@ -105,6 +116,7 @@ export async function loadListing(id: string, preview = false) {
     binding:result.plan ? {id, title:saved?.form.title || form.title} : undefined,
     introduction:fields?.description as string | undefined,
     notes,
+    parameterEvidence: (fields?.parameters || []) as ParameterEvidence[],
     form: { ...form, ...saved?.form },
     files: saved?.imageFiles || files,
   };

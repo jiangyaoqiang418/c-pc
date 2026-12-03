@@ -122,6 +122,7 @@ export function productEditSnapshot(product: Api.RealProduct.Record) {
 export function validateProductDetails(categoryIds: Api.RealProduct.Id[], parameters: Api.RealProduct.ProductParameter[]) {
   if (new Set(categoryIds.map(String)).size > 20) throw new Error('关联分类含主分类最多 20 个');
   if (parameters.length > 200) throw new Error('商品参数最多 200 项');
+  if (parameters.filter(row => row.highlighted).length > 6) throw new Error('详情摘要最多展示6项，请取消多余勾选');
   for (const row of parameters) {
     if (!row.name.trim() || !row.value.trim()) throw new Error('请填写每项参数的名称和值');
     if (row.name.length > 64 || row.value.length > 1000 || (row.groupName?.length || 0) > 64 || (row.explanation?.length || 0) > 500) throw new Error('商品参数超出长度限制');

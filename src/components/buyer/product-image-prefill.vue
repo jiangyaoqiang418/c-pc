@@ -135,7 +135,7 @@ onBeforeUnmount(clear);
       <select v-if="result.brandCandidates.length" v-model="brand" :disabled="disabled" aria-label="识别建议品牌"><option value="">保留原品牌，稍后手动选择</option><option v-for="item in result.brandCandidates" :key="String(item.id)" :value="String(item.id)">{{ item.name }}</option></select>
       <small v-else>未匹配到品牌，请在表单中手动选择。</small>
       <label class="check"><input v-model="fields.parameters" type="checkbox" :disabled="disabled || !result.parameters.length" />商品展示参数</label>
-      <dl v-if="result.parameters.length"><div v-for="(item, index) in result.parameters" :key="index"><dt>{{ item.name }}</dt><dd>{{ item.value }}</dd></div></dl><small v-else>没有识别到参数，保留已有输入。</small>
+      <dl v-if="result.parameters.length"><div v-for="(item, index) in result.parameters" :key="index"><dt>{{ item.name }}</dt><dd>{{ item.value }}</dd><label class="check"><input v-model="item.highlighted" type="checkbox" :disabled="disabled" />在详情摘要展示</label></div></dl><small v-else>没有识别到参数，保留已有输入。</small>
       <label v-if="result.specGroups?.length" class="check"><input v-model="fields.specs" type="checkbox" />补充销售规格（仅空白规格表）</label><p v-for="group in result.specGroups" :key="group.name">{{ group.name }}：{{ group.options.join(' / ') }}</p>
       <label class="check"><input v-model="overwrite" type="checkbox" />允许替换已有标题、品牌、分类和同名参数</label><p>默认只补充空字段，已有画布始终保留。规格建议不包含价格和库存，填入后请在下方生成组合并填写。</p>
       <div class="button-row"><button type="button" class="primary" :disabled="disabled" @click="apply">确认填入所选字段</button><button type="button" class="outline" @click="result = undefined">放弃建议</button></div>
