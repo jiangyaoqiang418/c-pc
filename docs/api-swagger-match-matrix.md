@@ -267,3 +267,7 @@ AI 会话增量以 2026-10-27 新文档和实时 user/admin OpenAPI 为准：C-P
 ### 详情设计分步任务
 
 沿用 `/detail-studio/tasks/create`、`detail`、`cancel` 和画布版本保存接口。任务输入增加 `studioAction`、`parentTaskId`、`referenceAssets`、`selections`、`lockedScreens`、`editScreen`、`editInstruction`、`editRegion`。Java 注入可信 `resumeDocument`，客户端不能提交该字段。规划完成时允许任务结果 pages 为空；保存商品画布仍要求至少一屏，schemaVersion 保持 1。
+
+### 商品详情后台任务恢复
+
+任务暂时性故障保持 QUEUED 并显示后台自动继续的提示，列表继续轮询；PARTIAL 显示“尚未完成”，NEEDS_INPUT 显示“待处理”。Java 持久化屏检查点并延迟重新领取，Python 从缺失屏继续。完整生成任务须通过屏数与屏号校验后才返回 COMPLETED。首屏和设计方案步骤按各自目标验收。已完成本地状态映射与自动恢复回归，测试环境续生成验收另行核对。

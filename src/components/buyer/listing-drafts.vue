@@ -29,10 +29,10 @@ const scene = computed(() => parseScene(preview.value?.form.detailDesignJson));
 const labels: Record<string, string> = {
   QUEUED: "排队中",
   RUNNING: "后台生成中",
-  PARTIAL: "部分完成",
+  PARTIAL: "尚未完成",
   FAILED: "生成失败",
   COMPLETED: "待编辑",
-  NEEDS_INPUT: "待补充资料",
+  NEEDS_INPUT: "待处理",
   CANCELLED: "已中止",
 };
 const generating = (row: DraftRow) =>
