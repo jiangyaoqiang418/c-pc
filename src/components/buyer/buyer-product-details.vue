@@ -4,6 +4,22 @@ import type { ParameterEvidence } from '@/service/api/listing-draft';
 const props = defineProps<{ parameters: Api.RealProduct.ProductParameter[]; disabled?: boolean; evidence?: ParameterEvidence[] }>();
 const summaryCount = computed(() => props.parameters.filter(row => row.highlighted).length);
 const emit = defineEmits<{ 'update:parameters': [value: Api.RealProduct.ProductParameter[]] }>();
+function applySummarySuggestions() {
+  if (props.disabled) return;
+  const rows = props.parameters.map(row => ({ ...row }));
+  const key = (text: string) => text.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  for (const item of props.evidence || []) {
+    if (!item.highlighted || rows.filter(row => row.highlighted).length >= 6) continue;
+    const existing = rows.find(row => key(row.name) === key(item.name));
+    // Keep manually changed values and already selected summary parameters intact.
+    if (existing) {
+      if (key(existing.value) === key(item.value)) existing.highlighted = true;
+    } else if (rows.length < 200) {
+      rows.push({ name: item.name, value: item.value, groupName: item.groupName || '基本参数', highlighted: true });
+    }
+  }
+  emit('update:parameters', rows);
+}
 function change(index: number, field: keyof Api.RealProduct.ProductParameter, value: string | boolean) {
   if (props.disabled) return;
   emit('update:parameters', props.parameters.map((row, i) => i === index ? { ...row, [field]: value } : row));
@@ -24,6 +40,8 @@ function move(index: number, step: number) {
       <p class="hint">用于详情展示，不影响 SKU 的价格和库存。最多 200 项，按列表顺序展示。</p>
       <p class="hint">详情摘要已选 {{ summaryCount }}/6 项，按参数顺序展示。</p>
       <p v-if="summaryCount > 6" role="alert">摘要最多展示6项，请取消多余勾选后发布；全部参数仍可在参数表中查看。</p>
+      <button v-if="evidence?.some(item => item.highlighted)" type="button" class="outline" :disabled="summaryCount >= 6" @click="applySummarySuggestions">应用 AI 摘要建议</button>
+      <p v-if="evidence?.some(item => item.highlighted)" class="hint">保留已选摘要和手动修改的参数值，仅补充有图片依据的摘要项。</p>
       <details v-if="evidence?.length" class="parameter-evidence">
         <summary>查看 AI 参数识别依据</summary>
         <ul>
