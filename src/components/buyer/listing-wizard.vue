@@ -112,7 +112,8 @@ async function generate() {
     <form class="creation" @submit.prevent="generate">
       <fieldset :disabled="busy">
         <template v-if="repair">
-          <p>原图与参考设置已恢复。修改后会生成新的商品草稿，原草稿与手工编辑保留。</p>
+          <p v-if="repair.requiresImages === false">这是系统自动修复或服务问题，不代表图片不清晰，无需重新上传。原图与设置已保留，也可直接使用原资料重试生成新草稿。</p>
+          <p v-else>原图与参考设置已恢复。修改后会生成新的商品草稿，原草稿与手工编辑保留。</p>
           <details open><summary>复核问题与自动修复记录</summary>
             <p v-if="!repair.diagnostics.length">该任务没有保存详细复核记录，可核对下方原始资料后重新生成。</p>
             <p v-for="item in repair.diagnostics" :key="item.attempt">第 {{ item.attempt }} 次：{{ item.message }}</p>
@@ -121,7 +122,7 @@ async function generate() {
             <p v-for="item in repair.recognizedParameters" :key="item.name + item.value">{{ item.name }}：{{ item.value }}</p>
           </details>
         </template>
-        <label v-if="repair">补充或确认商品资料<textarea v-model="facts" maxlength="18000" rows="5" placeholder="填写需要确认的参数、单位和适用型号；也可修改下方参考图及选区" /></label>
+        <label v-if="repair">{{ repair.requiresImages === false ? '补充商品资料（可选，无需重新上传图片）' : '补充或确认商品资料' }}<textarea v-model="facts" maxlength="18000" rows="5" placeholder="填写需要确认的参数、单位和适用型号；也可修改下方参考图及选区" /></label>
         <label
           >商品名称<input
             v-model.trim="name"

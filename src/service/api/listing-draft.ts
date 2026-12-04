@@ -118,6 +118,7 @@ export async function loadListing(id: string, preview = false) {
   return {
     id,
     version: Number(row.version),
+    requiresImages: result.requiresImages as boolean | undefined,
     repairInput: row.inputJson ? JSON.parse(row.inputJson) as ListingSourceInput : undefined,
     diagnostics: (result.diagnostics || []) as { attempt: number; stage: string; message: string }[],
     recognizedParameters: (result.productSnapshot?.recognizedParameters || []) as ParameterEvidence[],
