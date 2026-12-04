@@ -9,6 +9,7 @@ import DetailScene from './detail-scene.vue';
 import { blankPage, newDocument, palette, parseScene, textLines, uid } from './scene';
 import * as api from '@/service/api/detail-studio';
 import { uploadFile } from '@/service/api/product';
+import { pageFingerprint, fullPageImage, canReuseOriginal } from './export-cache';
 
 const props = defineProps<{ initialTask?: {id:string;title:string}; initialIntroduction?:string; loadCapability?: () => Promise<Api.DetailStudio.Capability>; modelValue?: string; revisionId?: string; documentKey?: string; title: string; productImages?: string[]; productParameters?: Api.RealProduct.ProductParameter[]; productContext?: Record<string, unknown>; disabled?: boolean }>();
 const emit = defineEmits<{ change: [value: { sourceJson: string; designRevisionId?: string; designDocumentKey: string; description?: string }]; busy: [value: boolean] }>();
@@ -71,14 +72,25 @@ async function upload(event: Event) {
   const files = Array.from((event.target as HTMLInputElement).files || []); (event.target as HTMLInputElement).value = '';
   await run(async () => { remember(); for (const file of (replaceImageId ? files.slice(0, 1) : files)) { const result = await uploadFile(file, 'PRODUCT'); const uploadedImage = new Image(); uploadedImage.src = result.url; await uploadedImage.decode(); const imageHeight = Math.min(page.value.height - 240, 670 * uploadedImage.height / uploadedImage.width); if (!alive) return; const replacing = page.value.nodes.find(n => n.id === replaceImageId); if (replacing) { replacing.src = result.url; replacing.cropX = replacing.cropY = 0; replacing.cropWidth = replacing.cropHeight = 1; continue; } page.value.nodes.push({ id: uid(), type: 'image', x: 40, y: 220, width: Math.min(670, imageHeight * uploadedImage.width / uploadedImage.height), height: imageHeight, rotation: 0, fill: 'transparent', src: result.url }); } publish(); }).catch(() => {});
 }
-async function exportDescription(): Promise<string> {
+const exported = new Map<string, string>();
+let pendingSave: Promise<string | undefined> | undefined;
+async function exportDescription(snapshot: Api.DetailStudio.Document): Promise<string> {
   // Raster output uses the exact same SVG renderer as storefront and preview.
   const host = document.createElement('div'); document.body.appendChild(host);
-  const { createApp, h } = await import('vue'); const app = createApp({ render: () => h(DetailScene, { document: doc.value }) });
+  const { createApp, h } = await import('vue'); const app = createApp({ render: () => h(DetailScene, { document: snapshot }) });
   host.style.cssText = 'position:fixed;left:-20000px;width:750px'; app.mount(host); await nextTick();
   try {
     const urls: string[] = [];
-    for (const svg of Array.from(host.querySelectorAll<SVGSVGElement>('.detail-scenes > svg'))) {
+    const svgs = Array.from(host.querySelectorAll<SVGSVGElement>('.detail-scenes > svg'));
+    for (let i = 0; i < svgs.length; i++) {
+      const svg = svgs[i], currentPage = snapshot.pages[i];
+      const fingerprint = await pageFingerprint(currentPage);
+      const cached = exported.get(fingerprint) || (currentPage.exportAsset?.fingerprint === fingerprint ? currentPage.exportAsset.url : undefined);
+      if (cached) { currentPage.exportAsset = { fingerprint, url: cached }; urls.push(cached); continue; }
+      const original = fullPageImage(currentPage);
+      if (original && await canReuseOriginal(original, currentPage)) {
+        exported.set(fingerprint, original); currentPage.exportAsset = { fingerprint, url: original }; urls.push(original); continue;
+      }
       for (const img of Array.from(svg.querySelectorAll('image'))) {
         const response = await fetch(img.getAttribute('href')!, { mode: 'cors' }); if (!response.ok) throw new Error('图片读取失败，请检查存储跨域配置');
         const blob = await response.blob(); const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(blob); }); img.setAttribute('href', data);
@@ -89,24 +101,60 @@ async function exportDescription(): Promise<string> {
         const image = new Image(); image.src = url; await image.decode(); const canvas = document.createElement('canvas'); canvas.width = 1500; canvas.height = svg.viewBox.baseVal.height * 2;
         const ctx = canvas.getContext('2d')!; ctx.fillStyle = svg.style.background; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
         const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('画布导出失败')), 'image/webp', .9));
-        const uploaded = await uploadFile(new File([blob], 'detail.webp', { type: 'image/webp' }), 'PRODUCT'); urls.push(uploaded.url);
+        const uploaded = await uploadFile(new File([blob], 'detail.webp', { type: 'image/webp' }), 'PRODUCT');
+        // Retain every successful export even if a later page or revision save fails.
+        exported.set(fingerprint, uploaded.url); currentPage.exportAsset = { fingerprint, url: uploaded.url }; urls.push(uploaded.url);
       } finally { URL.revokeObjectURL(url); }
     }
-    return (doc.value.introduction ? plainTextToRichText(doc.value.introduction) : "") + urls.map(url => `<p><img src="${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" alt="商品详情" /></p>`).join('');
+    return (snapshot.introduction ? plainTextToRichText(snapshot.introduction) : "") + urls.map(url => `<p><img src="${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" alt="商品详情" /></p>`).join('');
   } finally { app.unmount(); host.remove(); }
 }
-async function save() {
-  if (revision.value && saved.value === JSON.stringify(doc.value)) return revision.value;
-  await run(async () => { const description = await exportDescription(); const sourceJson = JSON.stringify(doc.value);
-    const result = await api.saveDetailRevision({ documentKey: documentKey.value, parentId: revision.value, sourceJson, description });
-    revision.value = result.id; saved.value = sourceJson; emit('change', { sourceJson, designRevisionId: result.id, designDocumentKey: documentKey.value, description });
-  }); return revision.value;
+function save(): Promise<string | undefined> {
+  if (pendingSave) return pendingSave;
+  if (busy.value || props.disabled) return Promise.reject(new Error('画布正在处理，请稍后保存'));
+  if (revision.value && saved.value === JSON.stringify(doc.value)) return Promise.resolve(revision.value);
+  pendingSave = run(async () => {
+    try {
+      const before = JSON.stringify(doc.value);
+      const snapshot = JSON.parse(before) as Api.DetailStudio.Document;
+      const description = await exportDescription(snapshot); const sourceJson = JSON.stringify(snapshot);
+      if (JSON.stringify(doc.value) !== before) throw new Error('导出期间画布有修改，请重新保存；已完成的图片将复用');
+      let result: Api.DetailStudio.Revision;
+      try {
+        result = await api.saveDetailRevision({ documentKey: documentKey.value, parentId: revision.value, sourceJson, description });
+      } catch (e) {
+        if (!(e instanceof Error) || !e.message.includes('画布已在其他窗口更新')) throw e;
+        // Preserve both histories: a stale editor saves a separate document, never
+        // overwrites the newer revision, and reuses the files just exported.
+        documentKey.value = uid(); revision.value = undefined;
+        result = await api.saveDetailRevision({ documentKey: documentKey.value, sourceJson, description });
+      }
+      revision.value = result.id; saved.value = sourceJson;
+      if (JSON.stringify(doc.value) === before) {
+        doc.value = snapshot;
+        emit('change', { sourceJson, designRevisionId: result.id, designDocumentKey: documentKey.value, description });
+      } else { publish(); throw new Error('画布新增修改尚未保存，请再次保存；已有图片将复用'); }
+    } catch (e) { publish(); throw e; }
+  }).then(() => revision.value).finally(() => { pendingSave = undefined; });
+  return pendingSave;
 }
 onMounted(async () => {
   observer = new ResizeObserver(entries => scale.value = Math.min(1, Math.max(.25, (entries[0].contentRect.width - 24) / 750))); if (canvasHost.value) observer.observe(canvasHost.value);
   try {
     capability.value = await (props.loadCapability ? props.loadCapability() : api.fetchDetailCapability());
-    if (props.revisionId) { const r = await api.fetchDetailRevision(props.revisionId); if (alive) documentKey.value = r.documentKey; }
+    if (props.revisionId) {
+      const initialRevision = props.revisionId;
+      const r = await api.fetchDetailRevision(initialRevision);
+      if (alive && revision.value === initialRevision && !busy.value) {
+        documentKey.value = r.documentKey;
+        const previous = parseScene(r.sourceJson);
+        const html = document.createElement('div'); html.innerHTML = r.description;
+        const urls = Array.from(html.querySelectorAll('img'), img => img.getAttribute('src') || '');
+        if (previous && urls.length === previous.pages.length && urls.every(Boolean)) {
+          for (let i = 0; i < urls.length; i++) exported.set(await pageFingerprint(previous.pages[i]), urls[i]);
+        }
+      }
+    }
   } catch (e) { if (alive) error.value = (e as Error).message; }
 });
 watch(canvasHost, element => { observer?.disconnect(); if (element) observer?.observe(element); });

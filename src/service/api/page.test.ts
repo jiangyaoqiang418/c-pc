@@ -2743,3 +2743,24 @@ describe('AI 草稿参数摘要', () => {
     expect(() => validateProductDetails([], parameters)).not.toThrow();
   });
 });
+
+describe('详情画布导出复用', () => {
+  const page = (): Api.DetailStudio.Page => ({ id: 'p1', width: 750, height: 1125, background: '#101114', nodes: [{ id: 'n1', type: 'image', x: 0, y: 0, width: 750, height: 1125, rotation: 0, fill: 'transparent', src: 'https://assets.example/product.webp' }] });
+  it('只复用完整原图，不忽略裁剪、旋转、渐隐或叠加文字', async () => {
+    const { fullPageImage } = await import('@/components/detail-studio/export-cache');
+    expect(fullPageImage(page())).toBe('https://assets.example/product.webp');
+    for (const change of [{ cropX: .1 }, { cropWidth: .5 }, { edgeFade: .1 }, { rotation: 90 }, { width: 700 }, { x: 1 }]) {
+      const p = page(); Object.assign(p.nodes[0], change); expect(fullPageImage(p)).toBeUndefined();
+    }
+    const p = page(); p.nodes.push({ ...p.nodes[0], id: 'text', type: 'text', text: '新文案' }); expect(fullPageImage(p)).toBeUndefined();
+  });
+  it('复用指纹跨复制/排序稳定，但任何视觉内容变化都失效', async () => {
+    const { pageFingerprint } = await import('@/components/detail-studio/export-cache');
+    const p = page(), before = await pageFingerprint(p);
+    p.id = 'copy'; p.nodes[0].id = 'copy-node'; p.nodes[0].locked = true;
+    p.exportAsset = { fingerprint: before, url: 'https://assets.example/export.webp' };
+    expect(await pageFingerprint(p)).toBe(before);
+    p.nodes[0].cropWidth = .5; expect(await pageFingerprint(p)).not.toBe(before);
+    p.nodes[0].cropWidth = undefined; p.height = 1200; expect(await pageFingerprint(p)).not.toBe(before);
+  });
+});

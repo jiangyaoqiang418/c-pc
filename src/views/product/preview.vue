@@ -18,5 +18,5 @@ onMounted(async () => {
   } catch (e) { error.value = (e as Error).message; }
 });
 </script>
-<template><div class="preview-note">商品展示预览 · 当前已保存内容 · 交易操作已停用</div><p v-if="error" role="alert">{{ error }}</p><ProductDetail v-else-if="product" :preview-product="product" /><p v-else>正在读取商品预览…</p></template>
+<template><div class="preview-note">商品展示预览 · 当前内容快照 · 交易操作已停用</div><p v-if="error" role="alert">{{ error }}</p><ProductDetail v-else-if="product" :preview-product="product" /><p v-else>正在读取商品预览…</p></template>
 <style scoped>.preview-note{padding:12px;text-align:center;background:#eef3e4;color:#344222;font-size:13px}</style>

@@ -87,14 +87,15 @@ const previewMobile = ref(false);
 let previewKey = '';
 async function openProductPreview() {
   try {
-    await studio.value?.save();
+    // Preview is a read-only snapshot; render the current scene without exporting files.
+    const previewScene = form.detailDesignJson ? JSON.stringify({ ...JSON.parse(form.detailDesignJson), mode: 'mixed' }) : undefined;
     const sku = productSkuEditorWrite(skuEditor.value, props.initialProduct?.skus);
     const dto: Api.RealProduct.ProductDTO = {
       id: String(props.initialProduct?.id || 'preview'), sellerId: String(draftOwnerId!), sellerName: userStore.currentUser?.nickname || '商品买手',
       title: form.title || '商品标题', source: normalizeProductSource(form.source), categoryId: String(form.categoryId || ''), categoryName: previewCategory.value,
       price: sku.price || amountTexts.price || '0', shippingFee: amountTexts.shippingFee || '0', taxFee: amountTexts.tax || '0', stock: sku.stock ?? form.stock,
       status: 'ON_SALE', hasSku: skuEditor.value.enabled, specGroups: sku.specGroups, skus: sku.skus.map((s, i) => ({ ...s, id: s.id || 'preview-' + i })),
-      images: form.images, parameters: form.parameters, description: form.description, detailDesignJson: form.detailDesignJson,
+      images: form.images, parameters: form.parameters, description: form.description, detailDesignJson: previewScene,
       afterSaleType: ({ none: 'NONE', '7day-no-reason': 'SEVEN_DAY_NO_REASON', 'shop-warranty': 'SHOP_WARRANTY', 'national-warranty': 'NATIONAL_WARRANTY' } as const)[form.aftersaleType], overseasClearance: form.overseasCustoms
     };
     if (previewKey) sessionStorage.removeItem('product-preview:' + previewKey);
