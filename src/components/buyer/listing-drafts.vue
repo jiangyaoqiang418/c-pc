@@ -157,7 +157,7 @@ onBeforeUnmount(() => {
             >
           </div>
           <nav>
-            <button v-if="['NEEDS_INPUT','FAILED','PARTIAL','CANCELLED'].includes(row.status)" :disabled="busy" @click="showRepair(row)">查看问题与修复</button>
+            <button v-if="['NEEDS_INPUT','FAILED','PARTIAL','CANCELLED'].includes(row.status)" :disabled="busy" @click="showRepair(row)">{{ row.status === 'FAILED' ? '查看处理记录' : '查看问题与修复' }}</button>
             <button :disabled="busy" @click="show(row, 'preview')">预览</button>
             <button
               v-if="generating(row)"

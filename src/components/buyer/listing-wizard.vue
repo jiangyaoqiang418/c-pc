@@ -102,7 +102,7 @@ async function generate() {
 <template>
   <a-modal
     visible
-    :title="repair ? '查看问题与修复' : 'AI 创建商品'"
+    :title="repair ? (repair.requiresImages === false ? '查看处理记录' : '查看问题与修复') : 'AI 创建商品'"
     :footer="false"
     :closable="!busy"
     :esc-to-close="!busy"
