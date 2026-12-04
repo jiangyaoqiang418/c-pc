@@ -3,6 +3,10 @@ import { plainTextToRichText } from "@/utils/rich-text";
 import type { BuyerProductDraft } from "@/components/buyer/buyer-product-draft";
 import { fetchBrandsPage } from "./brand";
 import { fetchCreateCategoryOptions, type CategoryOption } from "./category";
+export interface ListingSourceInput {
+  name: string; count: number; brief?: string; language?: string; facts?: string;
+  referenceAssets?: Reference[]; referenceLinks?: string[]; pilotOnly?: boolean;
+}
 type ImageFile = Api.RealProduct.ProductImageDTO;
 export interface ParameterEvidence {
   name: string;
@@ -40,6 +44,7 @@ export const saveListing = (
 export async function loadListing(id: string, preview = false) {
   const row = await realOrderRequest.get<{
     title: string;
+    inputJson?: string;
     version: number;
     files_json: string;
     edits_json?: string;
@@ -48,7 +53,7 @@ export async function loadListing(id: string, preview = false) {
   if (!preview && ["QUEUED", "RUNNING"].includes(row.task.status))
     throw Error("商品草稿正在后台生成，请在商品管理中查看进度。");
   const result = JSON.parse(row.task.resultJson || "{}");
-  const fields = result.plan?.listingFields;
+  const fields = result.phase === "planning_failed" ? undefined : result.plan?.listingFields;
   const files: ImageFile[] = JSON.parse(row.files_json);
   const saved: BuyerProductDraft | undefined = row.edits_json
     ? JSON.parse(row.edits_json)
@@ -113,7 +118,10 @@ export async function loadListing(id: string, preview = false) {
   return {
     id,
     version: Number(row.version),
-    binding:result.plan ? {id, title:saved?.form.title || form.title} : undefined,
+    repairInput: row.inputJson ? JSON.parse(row.inputJson) as ListingSourceInput : undefined,
+    diagnostics: (result.diagnostics || []) as { attempt: number; stage: string; message: string }[],
+    recognizedParameters: (result.productSnapshot?.recognizedParameters || []) as ParameterEvidence[],
+    binding:result.plan && result.phase !== "planning_failed" ? {id, title:saved?.form.title || form.title} : undefined,
     introduction:fields?.description as string | undefined,
     notes,
     parameterEvidence: (fields?.parameters || []) as ParameterEvidence[],

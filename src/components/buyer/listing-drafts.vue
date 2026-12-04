@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import { Button } from "@/components/ui/button";
 import BusinessPagination from "@/components/common/business-pagination.vue";
 import RichTextContent from "@/components/common/rich-text-content.vue";
+import ListingWizard from "./listing-wizard.vue";
 import DetailScene from "@/components/detail-studio/detail-scene.vue";
 import { parseScene } from "@/components/detail-studio/scene";
 import {
@@ -22,6 +23,13 @@ const page = ref(1),
   size = ref(8),
   total = ref(0),
   rows = ref<DraftRow[]>([]);
+const repair = ref<LoadedListing>();
+async function showRepair(row: DraftRow) {
+  busy.value = true; error.value = "";
+  try { repair.value = await loadListing(row.id, true); }
+  catch (e) { error.value = (e as Error).message; }
+  finally { busy.value = false; }
+}
 const selected = ref<DraftRow>(),
   view = ref<"list" | "preview" | "delete">("list"),
   preview = ref<LoadedListing>();
@@ -117,6 +125,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
+  <ListingWizard v-if="repair" :repair="repair" @manual="repair = undefined" @created="repair = undefined; list()" />
   <Button class="outline" variant="outline" size="sm" @click="open">商品草稿</Button>
   <a-modal
     :visible="visible"
@@ -148,6 +157,7 @@ onBeforeUnmount(() => {
             >
           </div>
           <nav>
+            <button v-if="['NEEDS_INPUT','FAILED','PARTIAL','CANCELLED'].includes(row.status)" :disabled="busy" @click="showRepair(row)">查看问题与修复</button>
             <button :disabled="busy" @click="show(row, 'preview')">预览</button>
             <button
               v-if="generating(row)"

@@ -9,8 +9,9 @@ import {
   type CategoryOption,
 } from "@/service/api/category";
 import { uploadFile } from "@/service/api/product";
-import { startListing, type Reference } from "@/service/api/listing-draft";
-const emit = defineEmits<{ manual: [] }>();
+import { startListing, type Reference, type LoadedListing } from "@/service/api/listing-draft";
+const props = defineProps<{ repair?: LoadedListing }>();
+const emit = defineEmits<{ manual: []; created: [] }>();
 const router = useRouter();
 const name = ref(""),
   style = ref("旗舰店风格，突出商品卖点，简洁清晰。符合品牌设计语言和设计美学"),
@@ -23,6 +24,15 @@ const busy = ref(false),
   error = ref("");
 const key = crypto.randomUUID();
 const pilotOnly = ref(false);
+const facts = ref('');
+if (props.repair?.repairInput) {
+  const input = props.repair.repairInput;
+  name.value = input.name; count.value = input.count;
+  style.value = input.brief || style.value; language.value = input.language || language.value;
+  facts.value = input.facts || ''; pilotOnly.value = input.pilotOnly === true;
+  products.value = JSON.parse(JSON.stringify(props.repair.files));
+  refs.value = JSON.parse(JSON.stringify(input.referenceAssets || []));
+}
 async function upload(e: Event, reference: boolean) {
   const el = e.target as HTMLInputElement,
     files = Array.from(el.files || []);
@@ -70,6 +80,8 @@ async function generate() {
         theme: "auto",
         mode: "image",
         name: name.value.trim(),
+        facts: facts.value,
+        referenceLinks: props.repair?.repairInput?.referenceLinks || [],
         brief: style.value,
         count: count.value,
         language: language.value,
@@ -78,6 +90,7 @@ async function generate() {
       },
       products.value,
     );
+    emit("created");
     await router.push("/buyer/products");
   } catch (e) {
     error.value = (e as Error).message;
@@ -89,7 +102,7 @@ async function generate() {
 <template>
   <a-modal
     visible
-    title="AI 创建商品"
+    :title="repair ? '查看问题与修复' : 'AI 创建商品'"
     :footer="false"
     :closable="!busy"
     :esc-to-close="!busy"
@@ -98,6 +111,17 @@ async function generate() {
   >
     <form class="creation" @submit.prevent="generate">
       <fieldset :disabled="busy">
+        <template v-if="repair">
+          <p>原图与参考设置已恢复。修改后会生成新的商品草稿，原草稿与手工编辑保留。</p>
+          <details open><summary>复核问题与自动修复记录</summary>
+            <p v-if="!repair.diagnostics.length">该任务没有保存详细复核记录，可核对下方原始资料后重新生成。</p>
+            <p v-for="item in repair.diagnostics" :key="item.attempt">第 {{ item.attempt }} 次：{{ item.message }}</p>
+          </details>
+          <details v-if="repair.recognizedParameters.length"><summary>已识别的参数（{{ repair.recognizedParameters.length }} 项）</summary>
+            <p v-for="item in repair.recognizedParameters" :key="item.name + item.value">{{ item.name }}：{{ item.value }}</p>
+          </details>
+        </template>
+        <label v-if="repair">补充或确认商品资料<textarea v-model="facts" maxlength="18000" rows="5" placeholder="填写需要确认的参数、单位和适用型号；也可修改下方参考图及选区" /></label>
         <label
           >商品名称<input
             v-model.trim="name"
