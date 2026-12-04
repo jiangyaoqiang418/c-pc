@@ -192,7 +192,7 @@ async function generate() {
         >
         <p role="alert">{{ error }}</p>
         <footer>
-          <button type="button" @click="emit('manual')">手动填写</button
+          <button type="button" @click="emit('manual')">{{ repair ? '取消' : '手动填写' }}</button
           ><button class="primary" :disabled="!products.length">
             后台生成商品草稿
           </button>
