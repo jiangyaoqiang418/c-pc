@@ -1,3 +1,6 @@
+import BuyerProductDetails from '@/components/buyer/buyer-product-details.vue';
+import { convertCnyToUsdt, convertUsdtToCny } from '@/utils/price-conversion';
+import { matchTitleCategory } from '@/utils/title-category';
 import { renderToString } from 'vue/server-renderer';
 import { createSSRApp } from 'vue';
 import OrderProductAccess from '@/components/order/order-product-access.vue';
@@ -908,18 +911,37 @@ describe('订单商品与求购接单入口', () => {
   const file = () => new File(['local-only'], 'evidence.png', { type:'image/png' });
   const uploaded: Api.RealProduct.FileUploadResult = { id:'local-only', bucket:'local-only', filePath:'local-only', url:'https://example.com/local-only.png' };
 
+  it('整段参数保留换行，超过单项长度可保存并回填，清空后不展示', async () => {
+    let saved: Api.RealProduct.ProductParameter[] = [];
+    const mounted = mountSubject<{ text:string; updateText:(event:Event) => void }>(BuyerProductDetails, {
+      parameters:[], 'onUpdate:parameters':(rows:Api.RealProduct.ProductParameter[]) => { saved = rows; }
+    });
+    try {
+      const value = '品牌：Apple\n' + '参数内容'.repeat(300) + '\n';
+      mounted.state.updateText({ target:{ value } } as unknown as Event);
+      mounted.properties.parameters = saved;
+      await nextTick();
+      expect(mounted.state.text).toBe(value);
+      expect(saved.map(row => row.value).join('')).toBe(value.trim());
+      expect(saved.every(row => row.value.length <= 1000)).toBe(true);
+      expect(() => validateProductDetails([], saved)).not.toThrow();
+      mounted.state.updateText({ target:{ value:'' } } as unknown as Event);
+      expect(saved).toEqual([]);
+    } finally { mounted.app.unmount(); }
+  });
+
   interface BuyerApplyState {
     canApply:boolean; kycStatus?:Api.User.KycStatus; kycAction?:{ label:string }; loadError:string;
     form:Api.RealBuyer.BuyerApplyParams; loadApplication:() => Promise<void>; openKyc:() => Promise<void>; submit:() => Promise<void>;
   }
-  function buyerApplyHarness(kyc: { value:Api.RealKyc.KycVO | null; fail?:boolean }) {
+  function buyerApplyHarness(kyc: { value:Api.RealKyc.KycVO | null; fail?:boolean; application?:Api.RealBuyer.BuyerApplicationVO }) {
     vi.stubGlobal('localStorage', { getItem:() => null });
     const pinia = createPinia();
     setActivePinia(pinia);
     const user = useUserStore();
     user.currentUser = { id:'qa-application-owner', isBuyer:false } as Api.RealSession.UserRecord;
     const get = vi.spyOn(realUserRequest, 'get').mockImplementation(async path => {
-      if (path === '/buyer/application') return null;
+      if (path === '/buyer/application') return kyc.application || null;
       if (path === '/kyc/detail') {
         if (kyc.fail) throw new Error('KYC unavailable');
         return kyc.value;
@@ -957,6 +979,19 @@ describe('订单商品与求购接单入口', () => {
       expect(fixture.post).not.toHaveBeenCalled();
       expect(fixture.get).toHaveBeenCalledWith('/kyc/detail', expect.objectContaining({ showError:false, signal:expect.any(AbortSignal) }));
     } finally { mounted.app.unmount(); clearBuyerApplicationDraft(); }
+  });
+
+  it('已提交的买手申请直接展示进度，不依赖实名认证接口可用性', async () => {
+    const fixture = buyerApplyHarness({ value:null, fail:true, application:{ id:'application-local', status:'PENDING', realName:'测试', contact:'qa', reason:'测试申请', appliedAt:'1' } as Api.RealBuyer.BuyerApplicationVO });
+    const mounted = fixture.mount();
+    try {
+      await mounted.state.loadApplication();
+      expect(mounted.state.canApply).toBe(false);
+      expect(mounted.state.loadError).toBe('');
+      expect(fixture.get.mock.calls.some(([path]) => path === '/kyc/detail')).toBe(false);
+      await mounted.state.submit();
+      expect(fixture.post).not.toHaveBeenCalled();
+    } finally { mounted.app.unmount(); }
   });
 
   it('实名认证有效时允许申请，读取失败后关闭提交而不沿用旧认证结果', async () => {
@@ -1284,7 +1319,7 @@ describe('订单商品与求购接单入口', () => {
       await previous;
       expect(state.form.countryCode).toBe('JP');
       expect(state.provinces).toEqual([]);
-      state.form.province = 'Tokyo'; state.form.city = 'Tokyo';
+      state.form.province = 'Tokyo'; state.form.city = 'Tokyo'; state.form.postalCode = '100-0001';
       state.submit();
       expect(submit).toHaveBeenCalledWith(expect.objectContaining({ countryCode:'JP', province:'Tokyo', city:'Tokyo' }));
       expect(submit.mock.calls[0]![0]).not.toHaveProperty('provinceCode');
@@ -2024,11 +2059,12 @@ describe('本轮交互边界', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ behaviorCodes: ['CONSUME', 'RECHARGE'], earned: false, startAt: 0, endAt: 0 });
     expect(post.mock.calls[0][1]).not.toHaveProperty('userId');
   });
-  it('KYC 按配置校验护照背面、国籍、手持及驳回重提，不回退固定规则', async () => {
+  it('护照不要求背面，身份证背面、国籍、手持及驳回重提按配置校验', async () => {
     const schema: Api.RealKyc.Schema = { version: 1, allowedIdTypes: ['PASSPORT'], nationalityRequired: false, idCardBackRequired: false, holdingPhotoRequired: false, resubmitAfterRejectAllowed: true };
     const form: Api.RealKyc.SubmitParams = { idType: 'PASSPORT', realName: 'QA', idNo: 'QA', idCardFrontFileId: '9007199254740993' };
     expect(kycSubmissionIssue(schema, form, 'none')).toBe('');
-    expect(kycSubmissionIssue({ ...schema, idCardBackRequired: true }, form)).toContain('背面');
+    expect(kycSubmissionIssue({ ...schema, idCardBackRequired: true }, form)).toBe('');
+    expect(kycSubmissionIssue({ ...schema, allowedIdTypes: ['ID_CARD'], idCardBackRequired: true }, { ...form, idType: 'ID_CARD' })).toContain('背面');
     expect(kycSubmissionIssue({ ...schema, holdingPhotoRequired: true }, form)).toContain('手持');
     expect(kycSubmissionIssue({ ...schema, nationalityRequired: true }, form)).toContain('国籍');
     expect(kycSubmissionIssue({ ...schema, resubmitAfterRejectAllowed: false }, form, 'rejected')).toContain('不允许');
@@ -2141,11 +2177,13 @@ describe('本轮交互边界', () => {
 
   it('地址统一去空白、保留国际电话及 Long ID，拒绝空白与超长字段', () => {
     const form = { id: '9007199254740993', receiverName: ' QA ', receiverPhone: ' +44 123456789012 ',
-      countryCode: ' GB ', province: ' QA ', detailAddress: ' QA ' };
+      countryCode: ' GB ', province: ' QA ', detailAddress: ' QA ', postalCode: ' SW1A 1AA ' };
     const result = prepareAddress(form);
     expect(result.error).toBe('');
     expect(result.params).toMatchObject({ id: form.id, receiverName: 'QA', receiverPhone: '+44 123456789012' });
     expect(form.receiverName).toBe(' QA ');
+    expect(prepareAddress({ ...form, postalCode: ' ' }).error).toContain('邮编');
+    expect(prepareAddress({ ...form, countryCode: 'CN', postalCode: '' }).error).toBe('');
     expect(prepareAddress({ ...form, detailAddress: '   ' }).error).not.toBe('');
     expect(prepareAddress({ ...form, receiverPhone: '1'.repeat(33) }).error).not.toBe('');
   });
@@ -2686,5 +2724,24 @@ describe('VIP exact integer values', () => {
     expect(readPointInteger('9223372036854775807', 'threshold')).toBe('9223372036854775807');
     expect(() => readPointInteger(9007199254740992, 'threshold')).toThrow();
     expect(readPointInteger(undefined, 'threshold', true)).toBeUndefined();
+  });
+});
+
+
+describe('发布辅助输入', () => {
+  it('人民币换算保留八位精度，大金额不经过浮点数，错误汇率不生成售价', () => {
+    expect(convertCnyToUsdt('700', '7')).toBe('100');
+    expect(convertCnyToUsdt('100', '7')).toBe('14.28571428');
+    expect(convertCnyToUsdt('9007199254740993', '1')).toBe('9007199254740993');
+    expect(convertCnyToUsdt('100', '0')).toBe('');
+    expect(convertCnyToUsdt('', '7')).toBe('');
+    expect(convertUsdtToCny('100', '7')).toBe('700.00');
+  });
+  it('标题匹配已启用分类，匹配不明确时不强制选择', () => {
+    const tree = [{ value: '1', label: '手机数码', children: [{ value: '2', label: '平板电脑' }] }, { value: '3', label: '美妆' }];
+    expect(matchTitleCategory('Apple/苹果 11 英寸 iPad Air', tree)).toBe('2');
+    expect(matchTitleCategory('保湿面霜', tree)).toBe('3');
+    expect(matchTitleCategory('未识别商品', tree)).toBeUndefined();
+    expect(matchTitleCategory('手机', [{ value: '1', label: '手机' }, { value: '2', label: '手机' }])).toBeUndefined();
   });
 });

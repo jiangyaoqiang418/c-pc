@@ -18,7 +18,7 @@ export function kycSubmissionIssue(schema: Api.RealKyc.Schema | undefined, form:
   if (!schema.allowedIdTypes.includes(form.idType)) return '当前证件类型不再支持，请重新选择';
   if (!form.realName.trim() || !form.idNo.trim() || !form.idCardFrontFileId) return '请填写姓名、证件号码并上传证件资料页';
   if (schema.nationalityRequired && !form.nationality?.trim()) return '请填写国籍';
-  if (schema.idCardBackRequired && !form.idCardBackFileId) return '当前配置要求上传证件背面';
+  if (form.idType !== 'PASSPORT' && schema.idCardBackRequired && !form.idCardBackFileId) return '当前配置要求上传证件背面';
   if (schema.holdingPhotoRequired && !form.holdingPhotoFileId) return '当前配置要求上传手持证件照';
   return '';
 }

@@ -82,10 +82,12 @@ async function loadApplication() {
   loading.value = true;
   loadError.value = '';
   try {
-    const [nextApplication, kyc] = await Promise.all([
-      buyerApi.fetchBuyerApplication({ signal: isCurrent.signal }),
-      fetchMyKycDetail({ signal: isCurrent.signal, showError: false })
-    ]);
+    const nextApplication = await buyerApi.fetchBuyerApplication({ signal: isCurrent.signal });
+    if (!isCurrent() || String(userStore.currentUser?.id || '') !== userId) return;
+    application.value = nextApplication;
+    applicationLoaded.value = true;
+    const kyc = !nextApplication || nextApplication.status === 'REJECTED'
+      ? await fetchMyKycDetail({ signal: isCurrent.signal, showError: false }) : null;
     if (!isCurrent() || String(userStore.currentUser?.id || '') !== userId) return;
     const expiry = parseDateValue(kyc?.expireAt);
     if (kyc?.status === 'PASSED' && kyc.expireAt != null && String(kyc.expireAt).trim() !== '' && expiry === undefined) {
@@ -110,7 +112,6 @@ async function loadApplication() {
     }
   } catch {
     if (!isCurrent()) return;
-    application.value = undefined;
     loadError.value = '买手申请或实名认证状态加载失败，请重新加载核对。';
   } finally {
     if (isCurrent()) loading.value = false;
@@ -187,14 +188,14 @@ watch([() => userStore.currentUser?.id, () => userStore.sessionVersion, () => us
     <header class="buyer-page-top"><div><h1>申请成为买手</h1><p>审核通过后可使用买手服务，发布商品还需满足页面提示的条件。</p></div></header>
     <Alert v-if="submissionUnknown" class="notice"><AlertDescription><p>上次申请结果待核实，本页已暂停重复提交。请读取申请状态；仍无法核实时联系平台，刷新页面不代表原申请失败。</p><Button class="outline" variant="outline" size="sm" :disabled="loading" @click="loadApplication">{{ loading ? '正在核对…' : '核对申请状态' }}</Button></AlertDescription></Alert>
     <Alert v-if="loadError" variant="destructive"><AlertDescription class="error-row"><span>{{ loadError }}</span><Button class="outline" variant="outline" size="sm" :disabled="loading" @click="loadApplication">重新加载</Button></AlertDescription></Alert>
-    <Alert v-if="!loading && !loadError && kycAction && (!application || application.status === 'REJECTED')" class="notice"><AlertDescription><p>{{ kycAction.text }} 填写的申请资料会在本次页面跳转中保留。</p><Button type="button" class="outline" variant="outline" size="sm" :disabled="submitting" @click="openKyc">{{ kycAction.label }}</Button></AlertDescription></Alert>
+    <Alert v-if="!loading && !loadError && kycAction && (!application || application.status === 'REJECTED')" class="notice"><AlertDescription><p>{{ kycAction.text }}</p><Button type="button" class="outline" variant="outline" size="sm" :disabled="submitting" @click="openKyc">{{ kycAction.label }}</Button></AlertDescription></Alert>
     <div v-if="loading" class="paper loading" aria-busy="true" aria-label="正在读取申请状态"><Skeleton v-for="n in 4" :key="n" class="field-skeleton" /></div>
     <section v-else-if="application && application.status !== 'REJECTED'" class="paper buyer-application">
       <div class="status-head"><span class="buyer-status" :class="application.status">{{ statusMeta.label }}</span><small>申请时间：{{ formatTime(application.appliedAt) }}</small></div><p class="status-text">{{ statusMeta.text }}</p>
       <dl class="buyer-dl"><dt>姓名</dt><dd>{{ application.realName }}</dd><dt>联系方式</dt><dd>{{ application.contact }}</dd><dt>申请说明</dt><dd>{{ application.reason }}</dd><dt>审核时间</dt><dd>{{ formatTime(application.reviewedAt) }}</dd></dl>
       <RouterLink v-if="application.status === 'APPROVED' && userStore.currentUser?.isBuyer" to="/buyer/dashboard" class="primary">进入买手工作台 →</RouterLink>
     </section>
-    <form v-required-feedback v-else class="paper buyer-application apply-form" @submit.prevent="submit">
+    <form v-required-feedback v-else-if="applicationLoaded && !loadError && kycStatus === 'approved' && (!application || application.status === 'REJECTED')" class="paper buyer-application apply-form" @submit.prevent="submit">
       <Alert v-if="application?.status === 'REJECTED'" variant="destructive"><AlertDescription>{{ statusMeta.text }}</AlertDescription></Alert>
       <div class="buyer-field"><Label for="buyer-real-name">真实姓名 <span>*</span></Label><Input id="buyer-real-name" v-model="form.realName" maxlength="64" autocomplete="name" placeholder="请输入真实姓名" :disabled="submitting || !canApply"  required /></div>
       <div class="buyer-field"><Label for="buyer-contact">联系方式 <span>*</span></Label><Input id="buyer-contact" v-model="form.contact" maxlength="64" placeholder="请输入手机号或常用联系方式" :disabled="submitting || !canApply"  required /></div>

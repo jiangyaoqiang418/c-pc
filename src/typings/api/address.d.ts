@@ -1,4 +1,7 @@
 declare namespace Api.RealAddress {
+  interface VisitorLocationVO {
+    location: string;
+  }
   interface UserAddressVO {
     id: string | number;
     receiverName: string;
