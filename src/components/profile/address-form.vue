@@ -32,7 +32,9 @@ const filteredCountries = computed(() => {
   return keyword ? countries.value.filter(item => [item.name, item.enName, item.code].some(value => value?.toLocaleLowerCase().includes(keyword))) : countries.value;
 });
 const country = computed(() => countries.value.find(item => item.code === form.countryCode));
-const hasRegion = computed(() => country.value?.hasRegion === true);
+const hasRegion = computed(() => form.countryCode === 'CN' && country.value?.hasRegion === true);
+const stateLabel = computed(() => ({ US: '州', AU: '州 / 领地', CA: '省 / 领地', JP: '都道府县' })[form.countryCode as 'US' | 'AU' | 'CA' | 'JP']);
+const postalRequired = computed(() => !!form.countryCode && form.countryCode !== 'CN');
 const selectedProvince = computed(() => provinces.value.find(item => item.code === form.provinceCode));
 const selectedCity = computed(() => cities.value.find(item => item.code === form.cityCode));
 const needCity = computed(() => hasRegion.value && selectedProvince.value?.leaf === false);
@@ -50,7 +52,7 @@ async function onCountryChange(code: string) {
   loading.value = false;
   loadError.value = '';
   const version = ++loadVersion; clearBelow('country'); form.countryCode = code;
-  if (!countries.value.find(item => item.code === code)?.hasRegion) return;
+  if (!hasRegion.value) return;
   loading.value = true;
   try { const list = await loadChildren(); if (version === loadVersion) provinces.value = list; }
   catch { if (version === loadVersion) loadError.value = '行政区划加载失败，请重试'; }
@@ -84,7 +86,7 @@ async function reloadRegions() {
   try {
     const next = await (props.visualFixture?.countries || fetchCountries)(); if (version !== loadVersion) return; countries.value = next;
     if (!form.countryCode) form.countryCode = next.find(item => item.code === 'CN')?.code || next[0]?.code || '';
-    if (!country.value?.hasRegion) return;
+    if (!hasRegion.value) return;
     const nextProvinces = await loadChildren(); if (version !== loadVersion) return;
     provinces.value = nextProvinces;
     if (!form.provinceCode) return;
@@ -109,7 +111,7 @@ const prepared = computed(() => prepareAddress({ ...form }));
 const regionComplete = computed(() => !hasRegion.value || (!!selectedProvince.value
   && (!needCity.value || !!selectedCity.value)
   && (!needDistrict.value || districts.value.some(item => item.code === form.districtCode))));
-const overseasComplete = computed(() => hasRegion.value || (!!form.province?.trim() && !!form.city?.trim()));
+const overseasComplete = computed(() => hasRegion.value || ((!stateLabel.value || !!form.province?.trim()) && !!form.city?.trim()));
 const canSubmit = computed(() => !loading.value && !loadError.value && !!country.value && !prepared.value.error && regionComplete.value && overseasComplete.value);
 function submit() {
   if (props.submitting || !canSubmit.value) { Message.warning(loadError.value || prepared.value.error || '请完整选择地址地区'); return; }
@@ -148,9 +150,9 @@ function submit() {
         <div v-if="needCity" class="field"><Label :for="`${fieldId}-city`">城市 <span>*</span></Label><Select :model-value="form.cityCode" :disabled="loading || submitting" @update:model-value="value => onCityChange(String(value))"><SelectTrigger class="address-select-trigger" :id="`${fieldId}-city`"><SelectValue placeholder="请选择城市" /></SelectTrigger><SelectContent><SelectItem v-for="item in cities" :key="item.code" :value="item.code">{{ item.name }}</SelectItem></SelectContent></Select></div>
         <div v-if="needDistrict" class="field"><Label :for="`${fieldId}-district`">区/县 <span>*</span></Label><Select v-model="form.districtCode" :disabled="loading || submitting"><SelectTrigger class="address-select-trigger" :id="`${fieldId}-district`"><SelectValue placeholder="请选择区/县" /></SelectTrigger><SelectContent><SelectItem v-for="item in districts" :key="item.code" :value="item.code">{{ item.name }}</SelectItem></SelectContent></Select></div>
       </div>
-      <div v-else class="two-fields" :class="{ 'form-grid': v47 }"><div class="field"><Label :for="`${fieldId}-province-text`">省/地区 <span>*</span></Label><Input :id="`${fieldId}-province-text`" v-model="form.province" autocomplete="address-level1" placeholder="省/地区" required /></div><div class="field"><Label :for="`${fieldId}-city-text`">城市 <span>*</span></Label><Input :id="`${fieldId}-city-text`" v-model="form.city" autocomplete="address-level2" placeholder="城市名称" required /></div></div>
+      <div v-else class="two-fields" :class="{ 'form-grid': v47 }"><div v-if="stateLabel" class="field"><Label :for="`${fieldId}-province-text`">{{ stateLabel }} <span>*</span></Label><Input :id="`${fieldId}-province-text`" v-model="form.province" autocomplete="address-level1" :placeholder="stateLabel" required /></div><div class="field"><Label :for="`${fieldId}-city-text`">城市 <span>*</span></Label><Input :id="`${fieldId}-city-text`" v-model="form.city" autocomplete="address-level2" placeholder="城市名称" required /></div></div>
       <div class="field"><Label :for="`${fieldId}-detail`">详细地址 <span>*</span></Label><Textarea :id="`${fieldId}-detail`" v-model="form.detailAddress" :rows="v47 ? 2 : 3" autocomplete="street-address" required :placeholder="v47 ? '街道、楼栋、门牌号' : '街道、门牌号、楼栋等'" /></div>
-      <div class="two-fields" :class="{ 'form-grid': v47 }"><div class="field"><Label :for="`${fieldId}-postal`">邮编</Label><Input :id="`${fieldId}-postal`" v-model="form.postalCode" autocomplete="postal-code" placeholder="邮编（选填）" /></div><div class="field"><Label :for="`${fieldId}-identity`">清关证件号</Label><Input :id="`${fieldId}-identity`" v-model="form.idCardNo" placeholder="选填，请输入清关证件号" /></div></div>
+      <div class="two-fields" :class="{ 'form-grid': v47 }"><div class="field"><Label :for="`${fieldId}-postal`">邮编 <span v-if="postalRequired">*</span></Label><Input :id="`${fieldId}-postal`" v-model="form.postalCode" autocomplete="postal-code" :required="postalRequired" :placeholder="postalRequired ? '请输入邮编' : '邮编（选填）'" /></div><div class="field"><Label :for="`${fieldId}-identity`">清关证件号</Label><Input :id="`${fieldId}-identity`" v-model="form.idCardNo" placeholder="选填，请输入清关证件号" /></div></div>
       <label class="default-field" :class="{ 'check-label': v47 }"><input v-if="v47" v-model="form.defaultFlag" type="checkbox" :disabled="submitting" /><Checkbox v-else :model-value="!!form.defaultFlag" aria-label="设为默认地址" :disabled="submitting" @update:model-value="value => form.defaultFlag = value === true" />设为默认地址</label>
     </fieldset>
     <DialogActions><button v-if="v47" :form="`${fieldId}-form`" type="submit" class="primary" :disabled="loading || !!loadError || submitting">{{ submitting ? '正在保存…' : '保存地址' }}</button><Button v-else :form="`${fieldId}-form`" type="submit" :disabled="loading || !!loadError || submitting"><Icon v-if="submitting" icon="lucide:loader-circle" class="animate-spin" width="16" />{{ submitting ? '正在保存' : '保存地址' }}</Button></DialogActions>

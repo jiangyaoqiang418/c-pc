@@ -16,6 +16,7 @@ export function prepareAddress(params: Api.RealAddress.AddressSaveParams) {
   if ((Object.keys(limits) as Array<keyof typeof limits>).some(key => (normalized[key]?.length || 0) > limits[key])) {
     return { params: normalized, error: '地址字段超过长度限制：姓名、地区最多64字，电话32字，详细地址255字，邮编16字，标签32字' };
   }
+  if (normalized.countryCode !== 'CN' && !normalized.postalCode) return { params: normalized, error: '请填写邮编' };
   return { params: normalized, error: '' };
 }
 
@@ -88,4 +89,8 @@ export function deleteAddress(id: string | number) {
 export async function fetchAddressDetail(id: string | number) {
   const detail = await realUserRequest.get<Api.RealAddress.UserAddressVO>('/addresses/detail', { params: { id } });
   return toAddressRecord(detail);
+}
+
+export function fetchVisitorLocation(signal?: AbortSignal) {
+  return realUserRequest.get<Api.RealAddress.VisitorLocationVO>('/regions/location', { signal, showError: false, skipAuthRedirect: true });
 }

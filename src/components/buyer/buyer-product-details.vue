@@ -1,9 +1,26 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { ParameterEvidence } from '@/service/api/listing-draft';
 const props = defineProps<{ parameters: Api.RealProduct.ProductParameter[]; disabled?: boolean; evidence?: ParameterEvidence[] }>();
 const summaryCount = computed(() => props.parameters.filter(row => row.highlighted).length);
 const emit = defineEmits<{ 'update:parameters': [value: Api.RealProduct.ProductParameter[]] }>();
+const text = ref('');
+watch(() => props.parameters, rows => {
+  const nextText = rows.every(row => row.groupName === '参数详情') ? rows.map(row => row.value).join('')
+    : rows.map(row => `${row.name}：${row.value}`).join('\n');
+  if (nextText !== text.value.trim()) text.value = nextText;
+}, { immediate: true, deep: true });
+function updateText(event: Event) {
+  if (props.disabled) return;
+  text.value = (event.target as HTMLTextAreaElement).value;
+  const value = text.value.trim();
+  const rows: Api.RealProduct.ProductParameter[] = [];
+  for (let offset = 0; offset < value.length; offset += 1000) {
+    const part = value.slice(offset, offset + 1000);
+    if (part.trim()) rows.push({ groupName: '参数详情', name: '参数详情', value: part, highlighted: false });
+  }
+  emit('update:parameters', rows);
+}
 function applySummarySuggestions() {
   if (props.disabled) return;
   const rows = props.parameters.map(row => ({ ...row }));
@@ -37,7 +54,7 @@ function move(index: number, step: number) {
     <h2>商品参数</h2>
     <fieldset :disabled="disabled">
       <legend class="sr-only">商品参数</legend>
-      <p class="hint">用于详情展示，不影响 SKU 的价格和库存。最多 200 项，按列表顺序展示。</p>
+      <p class="hint">选填，可直接粘贴商品的完整参数；不填写时不展示参数。</p>
       <p class="hint">详情摘要已选 {{ summaryCount }}/6 项，按参数顺序展示。</p>
       <p v-if="summaryCount > 6" role="alert">摘要最多展示6项，请取消多余勾选后发布；全部参数仍可在参数表中查看。</p>
       <button v-if="evidence?.some(item => item.highlighted)" type="button" class="outline" :disabled="summaryCount >= 6" @click="applySummarySuggestions">应用 AI 摘要建议</button>
@@ -56,6 +73,9 @@ function move(index: number, step: number) {
           </li>
         </ul>
       </details>
+      <label for="product-parameters-text">参数详情</label>
+      <textarea id="product-parameters-text" :value="text" rows="10" maxlength="200000" placeholder="在这里粘贴从天猫或品牌官网复制的参数详情" @input="updateText" />
+      <details v-if="parameters.length && parameters.some(row => row.groupName !== '参数详情')"><summary>逐项调整参数</summary>
       <div v-for="(row, index) in parameters" :key="index" class="parameter-row">
         <label>分组<input :value="row.groupName" maxlength="64" placeholder="基本参数" @input="change(index, 'groupName', ($event.target as HTMLInputElement).value)" /></label>
         <label>参数名称<input required :value="row.name" maxlength="64" placeholder="如处理器型号" @input="change(index, 'name', ($event.target as HTMLInputElement).value)" /></label>
@@ -65,6 +85,7 @@ function move(index: number, step: number) {
         <div class="button-row"><button type="button" class="outline" :disabled="index === 0" @click="move(index, -1)">上移</button><button type="button" class="outline" :disabled="index === parameters.length - 1" @click="move(index, 1)">下移</button><button type="button" class="outline" @click="emit('update:parameters', parameters.filter((_, i) => i !== index))">删除参数</button></div>
       </div>
       <button type="button" class="outline" :disabled="parameters.length >= 200" @click="emit('update:parameters', [...parameters, { groupName: '', name: '', value: '', explanation: '', highlighted: false }])">添加参数</button>
+      </details>
     </fieldset>
   </section>
 </template>

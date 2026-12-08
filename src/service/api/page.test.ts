@@ -1,3 +1,6 @@
+import BuyerProductDetails from '@/components/buyer/buyer-product-details.vue';
+import { convertCnyToUsdt, convertUsdtToCny } from '@/utils/price-conversion';
+import { matchTitleCategory } from '@/utils/title-category';
 import { renderToString } from 'vue/server-renderer';
 import { createSSRApp } from 'vue';
 import OrderProductAccess from '@/components/order/order-product-access.vue';
@@ -908,18 +911,58 @@ describe('订单商品与求购接单入口', () => {
   const file = () => new File(['local-only'], 'evidence.png', { type:'image/png' });
   const uploaded: Api.RealProduct.FileUploadResult = { id:'local-only', bucket:'local-only', filePath:'local-only', url:'https://example.com/local-only.png' };
 
+  it('整段参数与 AI 摘要建议同时保留，摘要不覆盖手动参数值', async () => {
+    let saved: Api.RealProduct.ProductParameter[] = [];
+    const parameters = [
+      { groupName:'参数详情', name:'参数详情', value:'品牌：Apple\n屏幕：11英寸', highlighted:false },
+      { groupName:'基本参数', name:'容量', value:'256GB', highlighted:false }
+    ];
+    const mounted = mountSubject<{ applySummarySuggestions:() => void; summaryCount:number }>(BuyerProductDetails, {
+      parameters,
+      evidence:[{ name:'容量', value:'128GB', highlighted:true }, { name:'屏幕', value:'11英寸', highlighted:true }],
+      'onUpdate:parameters':(rows:Api.RealProduct.ProductParameter[]) => { saved = rows; }
+    });
+    try {
+      mounted.state.applySummarySuggestions();
+      expect(saved[0]).toEqual(parameters[0]);
+      expect(saved[1]).toEqual(parameters[1]);
+      expect(saved[2]).toMatchObject({ name:'屏幕', value:'11英寸', highlighted:true });
+      mounted.properties.parameters = saved; await nextTick();
+      expect(mounted.state.summaryCount).toBe(1);
+    } finally { mounted.app.unmount(); }
+  });
+
+  it('整段参数保留换行，超过单项长度可保存并回填，清空后不展示', async () => {
+    let saved: Api.RealProduct.ProductParameter[] = [];
+    const mounted = mountSubject<{ text:string; updateText:(event:Event) => void }>(BuyerProductDetails, {
+      parameters:[], 'onUpdate:parameters':(rows:Api.RealProduct.ProductParameter[]) => { saved = rows; }
+    });
+    try {
+      const value = '品牌：Apple\n' + '参数内容'.repeat(300) + '\n';
+      mounted.state.updateText({ target:{ value } } as unknown as Event);
+      mounted.properties.parameters = saved;
+      await nextTick();
+      expect(mounted.state.text).toBe(value);
+      expect(saved.map(row => row.value).join('')).toBe(value.trim());
+      expect(saved.every(row => row.value.length <= 1000)).toBe(true);
+      expect(() => validateProductDetails([], saved)).not.toThrow();
+      mounted.state.updateText({ target:{ value:'' } } as unknown as Event);
+      expect(saved).toEqual([]);
+    } finally { mounted.app.unmount(); }
+  });
+
   interface BuyerApplyState {
     canApply:boolean; kycStatus?:Api.User.KycStatus; kycAction?:{ label:string }; loadError:string;
     form:Api.RealBuyer.BuyerApplyParams; loadApplication:() => Promise<void>; openKyc:() => Promise<void>; submit:() => Promise<void>;
   }
-  function buyerApplyHarness(kyc: { value:Api.RealKyc.KycVO | null; fail?:boolean }) {
+  function buyerApplyHarness(kyc: { value:Api.RealKyc.KycVO | null; fail?:boolean; application?:Api.RealBuyer.BuyerApplicationVO }) {
     vi.stubGlobal('localStorage', { getItem:() => null });
     const pinia = createPinia();
     setActivePinia(pinia);
     const user = useUserStore();
     user.currentUser = { id:'qa-application-owner', isBuyer:false } as Api.RealSession.UserRecord;
     const get = vi.spyOn(realUserRequest, 'get').mockImplementation(async path => {
-      if (path === '/buyer/application') return null;
+      if (path === '/buyer/application') return kyc.application || null;
       if (path === '/kyc/detail') {
         if (kyc.fail) throw new Error('KYC unavailable');
         return kyc.value;
@@ -957,6 +1000,19 @@ describe('订单商品与求购接单入口', () => {
       expect(fixture.post).not.toHaveBeenCalled();
       expect(fixture.get).toHaveBeenCalledWith('/kyc/detail', expect.objectContaining({ showError:false, signal:expect.any(AbortSignal) }));
     } finally { mounted.app.unmount(); clearBuyerApplicationDraft(); }
+  });
+
+  it('已提交的买手申请直接展示进度，不依赖实名认证接口可用性', async () => {
+    const fixture = buyerApplyHarness({ value:null, fail:true, application:{ id:'application-local', status:'PENDING', realName:'测试', contact:'qa', reason:'测试申请', appliedAt:'1' } as Api.RealBuyer.BuyerApplicationVO });
+    const mounted = fixture.mount();
+    try {
+      await mounted.state.loadApplication();
+      expect(mounted.state.canApply).toBe(false);
+      expect(mounted.state.loadError).toBe('');
+      expect(fixture.get.mock.calls.some(([path]) => path === '/kyc/detail')).toBe(false);
+      await mounted.state.submit();
+      expect(fixture.post).not.toHaveBeenCalled();
+    } finally { mounted.app.unmount(); }
   });
 
   it('实名认证有效时允许申请，读取失败后关闭提交而不沿用旧认证结果', async () => {
@@ -1284,7 +1340,7 @@ describe('订单商品与求购接单入口', () => {
       await previous;
       expect(state.form.countryCode).toBe('JP');
       expect(state.provinces).toEqual([]);
-      state.form.province = 'Tokyo'; state.form.city = 'Tokyo';
+      state.form.province = 'Tokyo'; state.form.city = 'Tokyo'; state.form.postalCode = '100-0001';
       state.submit();
       expect(submit).toHaveBeenCalledWith(expect.objectContaining({ countryCode:'JP', province:'Tokyo', city:'Tokyo' }));
       expect(submit.mock.calls[0]![0]).not.toHaveProperty('provinceCode');
@@ -2024,11 +2080,12 @@ describe('本轮交互边界', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ behaviorCodes: ['CONSUME', 'RECHARGE'], earned: false, startAt: 0, endAt: 0 });
     expect(post.mock.calls[0][1]).not.toHaveProperty('userId');
   });
-  it('KYC 按配置校验护照背面、国籍、手持及驳回重提，不回退固定规则', async () => {
+  it('护照不要求背面，身份证背面、国籍、手持及驳回重提按配置校验', async () => {
     const schema: Api.RealKyc.Schema = { version: 1, allowedIdTypes: ['PASSPORT'], nationalityRequired: false, idCardBackRequired: false, holdingPhotoRequired: false, resubmitAfterRejectAllowed: true };
     const form: Api.RealKyc.SubmitParams = { idType: 'PASSPORT', realName: 'QA', idNo: 'QA', idCardFrontFileId: '9007199254740993' };
     expect(kycSubmissionIssue(schema, form, 'none')).toBe('');
-    expect(kycSubmissionIssue({ ...schema, idCardBackRequired: true }, form)).toContain('背面');
+    expect(kycSubmissionIssue({ ...schema, idCardBackRequired: true }, form)).toBe('');
+    expect(kycSubmissionIssue({ ...schema, allowedIdTypes: ['ID_CARD'], idCardBackRequired: true }, { ...form, idType: 'ID_CARD' })).toContain('背面');
     expect(kycSubmissionIssue({ ...schema, holdingPhotoRequired: true }, form)).toContain('手持');
     expect(kycSubmissionIssue({ ...schema, nationalityRequired: true }, form)).toContain('国籍');
     expect(kycSubmissionIssue({ ...schema, resubmitAfterRejectAllowed: false }, form, 'rejected')).toContain('不允许');
@@ -2141,11 +2198,13 @@ describe('本轮交互边界', () => {
 
   it('地址统一去空白、保留国际电话及 Long ID，拒绝空白与超长字段', () => {
     const form = { id: '9007199254740993', receiverName: ' QA ', receiverPhone: ' +44 123456789012 ',
-      countryCode: ' GB ', province: ' QA ', detailAddress: ' QA ' };
+      countryCode: ' GB ', province: ' QA ', detailAddress: ' QA ', postalCode: ' SW1A 1AA ' };
     const result = prepareAddress(form);
     expect(result.error).toBe('');
     expect(result.params).toMatchObject({ id: form.id, receiverName: 'QA', receiverPhone: '+44 123456789012' });
     expect(form.receiverName).toBe(' QA ');
+    expect(prepareAddress({ ...form, postalCode: ' ' }).error).toContain('邮编');
+    expect(prepareAddress({ ...form, countryCode: 'CN', postalCode: '' }).error).toBe('');
     expect(prepareAddress({ ...form, detailAddress: '   ' }).error).not.toBe('');
     expect(prepareAddress({ ...form, receiverPhone: '1'.repeat(33) }).error).not.toBe('');
   });
@@ -2762,5 +2821,134 @@ describe('详情画布导出复用', () => {
     expect(await pageFingerprint(p)).toBe(before);
     p.nodes[0].cropWidth = .5; expect(await pageFingerprint(p)).not.toBe(before);
     p.nodes[0].cropWidth = undefined; p.height = 1200; expect(await pageFingerprint(p)).not.toBe(before);
+  });
+});
+
+describe('发布辅助输入', () => {
+  it('人民币换算保留八位精度，大金额不经过浮点数，错误汇率不生成售价', () => {
+    expect(convertCnyToUsdt('700', '7')).toBe('100');
+    expect(convertCnyToUsdt('100', '7')).toBe('14.28571428');
+    expect(convertCnyToUsdt('9007199254740993', '1')).toBe('9007199254740993');
+    expect(convertCnyToUsdt('100', '0')).toBe('');
+    expect(convertCnyToUsdt('', '7')).toBe('');
+    expect(convertUsdtToCny('100', '7')).toBe('700.00');
+  });
+  it('标题匹配已启用分类，匹配不明确时不强制选择', () => {
+    const tree = [{ value: '1', label: '手机数码', children: [{ value: '2', label: '平板电脑' }] }, { value: '3', label: '美妆' }];
+    expect(matchTitleCategory('Apple/苹果 11 英寸 iPad Air', tree)).toBe('2');
+    expect(matchTitleCategory('保湿面霜', tree)).toBe('3');
+    expect(matchTitleCategory('未识别商品', tree)).toBeUndefined();
+    expect(matchTitleCategory('手机', [{ value: '1', label: '手机' }, { value: '2', label: '手机' }])).toBeUndefined();
+  });
+});
+
+
+describe('电商标题分类覆盖', () => {
+  const groups: Record<string, string[]> = {
+    家用电器:['冰箱', '洗衣机', '空调', '电视'],
+    电脑办公:['平板电脑', '笔记本', '平板电脑配件', '显卡', '固态硬盘', '路由器', '书写工具', '本册纸签', '办公用纸'],
+    手机数码:['手机', '手机壳', '手机贴膜', '移动电源', '蓝牙/无线耳机', '智能手表', '摄影摄像', '游戏机'],
+    生活电器:['清洁电器', '厨房小电', '个护健康'],
+    食品酒饮:['休闲食品', '饮料冲调', '茗茶', '中外名酒', '粮油调味', '新鲜水果'],
+    美妆个护:['乳液/面霜', '口红/唇膏', '面部护肤', '洗发护发', '家庭清洁', '宠物生活'],
+    工业品:['电动工具', '手动工具', '仪器仪表', '个人防护'],
+    家装建材:['家具', '灯饰照明', '厨房卫浴', '锁具五金'],
+    家居厨具:['床上用品', '水具', '烹饪锅具', '收纳用品'],
+    运动户外:['跑步鞋', '健身训练', '瑜伽用品', '户外装备', '垂钓用品', '游泳用品'],
+    服饰内衣:['内衣'],
+    医药保健:['营养成分', '保健器械', '隐形眼镜'],
+    汽车用品:['维修保养', '车载电器', '汽车装饰', '美容清洗'],
+    图书文娱:['童书', '教材教辅', '文学'],
+    鞋包珠宝:['功能箱包', '时尚女鞋', '钟表', '珠宝首饰'],
+    母婴玩具:['奶粉', '尿裤湿巾', '童车童床', '喂养用品', '玩具', '乐器', 'AI/早教/智能玩具'],
+    礼品园艺:['鲜花', '绿植园艺', '大田种植', '礼品'],
+    二手:['手机']
+  };
+  const tree = Object.entries(groups).map(([label, children]) => ({ value:label, label, children:children.map(name => ({value:`${label}/${name}`, label:name})) }));
+  it.each([
+    ['Apple 苹果 iPad Air 11英寸', '电脑办公/平板电脑'],
+    ['Apple MacBook Air M4', '电脑办公/笔记本'],
+    ['iPhone 17 Pro Max', '手机数码/手机'],
+    ['iPhone 17 手机壳透明保护套', '手机数码/手机壳'],
+    ['iPad Air 保护套', '电脑办公/平板电脑配件'],
+    ['AirPods Pro 无线降噪', '手机数码/蓝牙/无线耳机'],
+    ['Apple Watch 运动手表', '手机数码/智能手表'],
+    ['三星 SSD 2TB', '电脑办公/固态硬盘'],
+    ['佳能微单套机', '手机数码/摄影摄像'],
+    ['索尼 PlayStation 5', '手机数码/游戏机'],
+    ['大容量充电宝', '手机数码/移动电源'],
+    ['学生手账本', '电脑办公/本册纸签'],
+    ['晨光签字笔', '电脑办公/书写工具'],
+    ['A4复印纸500张', '电脑办公/办公用纸'],
+    ['海尔滚筒洗衣机', '家用电器/洗衣机'],
+    ['扫拖机器人自动集尘', '生活电器/清洁电器'],
+    ['家用空气炸锅', '生活电器/厨房小电'],
+    ['高速电吹风', '生活电器/个护健康'],
+    ['保湿面霜50ml', '美妆个护/乳液/面霜'],
+    ['哑光唇釉', '美妆个护/口红/唇膏'],
+    ['清爽防晒乳', '美妆个护/面部护肤'],
+    ['去屑洗发露', '美妆个护/洗发护发'],
+    ['洗衣凝珠家庭装', '美妆个护/家庭清洁'],
+    ['冻干猫粮', '美妆个护/宠物生活'],
+    ['每日坚果', '食品酒饮/休闲食品'],
+    ['挂耳咖啡', '食品酒饮/饮料冲调'],
+    ['西湖龙井', '食品酒饮/茗茶'],
+    ['苏格兰威士忌', '食品酒饮/中外名酒'],
+    ['特级初榨橄榄油', '食品酒饮/粮油调味'],
+    ['无钢圈文胸', '服饰内衣/内衣'],
+    ['轻量跑鞋', '运动户外/跑步鞋'],
+    ['旅行拉杆箱', '鞋包珠宝/功能箱包'],
+    ['自动机械表', '鞋包珠宝/钟表'],
+    ['黄金项链', '鞋包珠宝/珠宝首饰'],
+    ['婴幼儿配方奶粉', '母婴玩具/奶粉'],
+    ['宝宝拉拉裤', '母婴玩具/尿裤湿巾'],
+    ['轻便遛娃车', '母婴玩具/童车童床'],
+    ['电动吸奶器', '母婴玩具/喂养用品'],
+    ['LEGO 城市系列', '母婴玩具/玩具'],
+    ['民谣吉他', '母婴玩具/乐器'],
+    ['纯棉四件套', '家居厨具/床上用品'],
+    ['不锈钢保温杯', '家居厨具/水具'],
+    ['不粘煎锅', '家居厨具/烹饪锅具'],
+    ['透明整理箱', '家居厨具/收纳用品'],
+    ['客厅真皮沙发', '家装建材/家具'],
+    ['卧室吸顶灯', '家装建材/灯饰照明'],
+    ['恒温花洒', '家装建材/厨房卫浴'],
+    ['指纹锁', '家装建材/锁具五金'],
+    ['无刷冲击钻', '工业品/电动工具'],
+    ['棘轮扳手', '工业品/手动工具'],
+    ['数字万用表', '工业品/仪器仪表'],
+    ['防砸劳保鞋', '工业品/个人防护'],
+    ['全合成机油', '汽车用品/维修保养'],
+    ['高清行车记录仪', '汽车用品/车载电器'],
+    ['汽车脚垫', '汽车用品/汽车装饰'],
+    ['洗车液', '汽车用品/美容清洗'],
+    ['防滑瑜伽垫', '运动户外/瑜伽用品'],
+    ['可调哑铃', '运动户外/健身训练'],
+    ['户外露营天幕', '运动户外/户外装备'],
+    ['碳素钓竿', '运动户外/垂钓用品'],
+    ['防雾泳镜', '运动户外/游泳用品'],
+    ['乳清蛋白粉', '医药保健/营养成分'],
+    ['电子血糖仪', '医药保健/保健器械'],
+    ['日抛美瞳', '医药保健/隐形眼镜'],
+    ['儿童绘本', '图书文娱/童书'],
+    ['高考真题试卷', '图书文娱/教材教辅'],
+    ['经典小说全集', '图书文娱/文学'],
+    ['生日玫瑰花束', '礼品园艺/鲜花'],
+    ['多肉盆栽', '礼品园艺/绿植园艺'],
+    ['蔬菜种子', '礼品园艺/大田种植'],
+    ['节日伴手礼', '礼品园艺/礼品'],
+    ['二手手机', '二手/手机']
+  ])('%s 匹配 %s', (title, expected) => {
+    expect(matchTitleCategory(title, tree)).toBe(expected);
+  });
+  it('同名服装结合人群，信息不足回到共同上级，新增分类无需修改关键词', () => {
+    const clothing = [{value:'clothes', label:'服饰内衣', children:['男装','女装','童装'].map(label => ({value:label,label,children:[{value:`${label}-t`,label:'T恤'}]}))}];
+    expect(matchTitleCategory('女士纯棉T恤', clothing)).toBe('女装-t');
+    expect(matchTitleCategory('男士纯棉T恤', clothing)).toBe('男装-t');
+    expect(matchTitleCategory('儿童短袖', clothing)).toBe('童装-t');
+    expect(matchTitleCategory('纯棉T恤', clothing)).toBe('clothes');
+    expect(matchTitleCategory('超轻便携折叠水桶', [{value:'new',label:'折叠水桶'}])).toBe('new');
+    expect(matchTitleCategory('Apple AirPods 保护套', tree)).toBeUndefined();
+    expect(matchTitleCategory('新款爆款正品包邮', tree)).toBeUndefined();
   });
 });
