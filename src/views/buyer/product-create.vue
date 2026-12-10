@@ -49,7 +49,10 @@ async function loadDetail() {
     detailLoading.value = true;
     try {
       const data = await loadListing(draftId);
-      if (version === detailVersion) listing.value = data;
+      if (version === detailVersion) {
+        if (data.editProductId) await router.replace({name:'buyer-product-edit', params:{id:data.editProductId}, query:{draft:draftId}});
+        else listing.value = data;
+      }
     } catch (error) {
       if (version === detailVersion) detailError.value = (error as Error).message;
     } finally { if (version === detailVersion) detailLoading.value = false; }
@@ -65,6 +68,14 @@ async function loadDetail() {
     if (p.rawStatus !== 'OFF_SHELF' && p.rawStatus !== 'REJECTED') throw new Error('仅已下架或已驳回商品可编辑');
     if (!p.imageFiles?.length || p.imageFiles.length !== p.images.length || p.imageFiles.some(item => !item.bucket || !item.filePath || !item.url)) {
       throw new Error('商品图片信息不完整，请刷新详情后重试');
+    }
+    if (typeof route.query.draft === 'string') {
+      const draft = await loadListing(route.query.draft);
+      if (version !== detailVersion) return;
+      if (String(draft.editProductId) !== requestedProductId || draft.productSnapshot !== productEditSnapshot(p)) {
+        throw new Error('商品资料或库存已变化，请返回草稿列表预览并核对。');
+      }
+      listing.value = draft;
     }
     initialProduct.value = p;
   } catch (error) {
@@ -144,7 +155,7 @@ async function onSubmit(form: {
               return;
             }
             if (productEditSnapshot(latest) !== productEditSnapshot(editProduct)) {
-              Message.warning('商品资料或库存已变化，未提交任何修改。请保存本地草稿后重新加载并核对商品');
+              Message.warning('商品资料或库存已变化，未提交任何修改。请保存商品草稿后重新加载并核对商品');
               return;
             }
             validateProductSkuWrite(form.specGroups, form.skus, latest.skus);
@@ -162,8 +173,8 @@ async function onSubmit(form: {
             afterSaleType: ({ 'none': 'NONE', '7day-no-reason': 'SEVEN_DAY_NO_REASON', 'shop-warranty': 'SHOP_WARRANTY', 'national-warranty': 'NATIONAL_WARRANTY' } as const)[form.aftersaleType],
             overseasClearance: form.overseasCustoms,
             description: form.description, designRevisionId: form.designRevisionId, images: form.images
-          }) : productApi.createProduct({
-            listing:listing.value,
+          }, formRef.value?.cloudDraft) : productApi.createProduct({
+            listing:formRef.value?.cloudDraft,
             title: form.title.trim(),
             source: form.source,
             description: form.description.trim() || '—',
@@ -220,7 +231,7 @@ watch([() => userStore.currentUser?.id, () => userStore.currentAudience, () => u
     <div v-if="detailLoading" class="loading-form" aria-busy="true" aria-label="正在读取当前商品信息"><Skeleton v-for="n in 3" :key="n" class="form-skeleton" /></div>
     <Alert v-if="initialProduct?.draftAuditOpinion"><AlertDescription>驳回原因：{{ initialProduct.draftAuditOpinion }}</AlertDescription></Alert>
     <p v-for="note in listing?.notes" :key="note">{{note}}</p>
-    <BuyerProductForm v-if="!detailLoading && !detailError && (!editing || initialProduct)" :listing="listing" @listing-saved="listing && listing.version++" ref="formRef" :key="`${listing?.id || 0}:${String(userStore.currentUser?.id)}:${userStore.currentAudience}:${userStore.sessionVersion}:${String(initialProduct?.id)}`" :initial-product="initialProduct" :submitting="submitting || confirmationOpen" @submit="onSubmit" />
+    <BuyerProductForm v-if="!detailLoading && !detailError && (!editing || initialProduct)" :listing="listing" ref="formRef" :key="`${listing?.id || 0}:${String(userStore.currentUser?.id)}:${userStore.currentAudience}:${userStore.sessionVersion}:${String(initialProduct?.id)}`" :initial-product="initialProduct" :submitting="submitting || confirmationOpen" @submit="onSubmit" />
   </div>
 </template>
 

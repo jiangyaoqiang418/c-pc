@@ -84,6 +84,7 @@ const selected = ref<DraftRow>(),
 const preview = computed(() => selectedLocal.value?.draft ?? serverPreview.value);
 const scene = computed(() => parseScene(preview.value?.form.detailDesignJson));
 const labels: Record<string, string> = {
+  MANUAL: "云端草稿",
   QUEUED: "排队中",
   RUNNING: "后台生成中",
   PARTIAL: "尚未完成",

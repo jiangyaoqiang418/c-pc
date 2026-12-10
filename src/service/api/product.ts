@@ -440,7 +440,7 @@ export async function fetchSellerProductDetail(id: string | number, options: { s
   return toProductRecord(dto);
 }
 
-export function updateProduct(params: Api.RealProduct.ProductUpdateParams) {
+export function updateProduct(params: Api.RealProduct.ProductUpdateParams, listing?: {id:string;version:number}) {
   const skuWrite = validateProductSkuWrite(params.specGroups, params.skus);
   const price = exactTransactionAmount(skuWrite.price ?? params.price);
   const shippingFee = exactTransactionAmount(params.shippingFee, true);
@@ -448,8 +448,10 @@ export function updateProduct(params: Api.RealProduct.ProductUpdateParams) {
   if (price.value === undefined || shippingFee.value === undefined || taxFee.value === undefined) throw new Error(price.error || shippingFee.error || taxFee.error || '商品金额无法准确提交');
   const stock = skuWrite.stock ?? params.stock;
   if (!Number.isInteger(stock) || stock < 0 || stock > 2147483647) throw new Error('商品库存须为 0–2147483647 的整数');
-  return realOrderRequest.put<string, Api.RealProduct.ProductUpdateParams>('/products/update', { ...params, source: normalizeProductSource(params.source),
-    specGroups:skuWrite.specGroups, skus:skuWrite.skus, price:price.value, shippingFee:shippingFee.value, taxFee:taxFee.value, stock });
+  const product = { ...params, source: normalizeProductSource(params.source),
+    specGroups:skuWrite.specGroups, skus:skuWrite.skus, price:price.value, shippingFee:shippingFee.value, taxFee:taxFee.value, stock };
+  if (listing) return realOrderRequest.post<string>('/detail-studio/drafts/submit',{...listing,product});
+  return realOrderRequest.put<string, Api.RealProduct.ProductUpdateParams>('/products/update', product);
 }
 
 export function changeProductPrice(id: Api.RealProduct.Id, price: string) {
