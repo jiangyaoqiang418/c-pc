@@ -6,7 +6,7 @@ import type Konva from 'konva';
 import CanvasImage from './canvas-image.vue';
 import DesignWorkbench from './design-workbench.vue';
 import DetailScene from './detail-scene.vue';
-import { blankPage, newDocument, palette, parseScene, textLines, uid } from './scene';
+import { imagePage, blankPage, newDocument, palette, parseScene, textLines, uid } from './scene';
 import * as api from '@/service/api/detail-studio';
 import { uploadFile } from '@/service/api/product';
 import { pageFingerprint, fullPageImage, canReuseOriginal } from './export-cache';
@@ -75,7 +75,29 @@ watch(() => props.modelValue, value => { if (value && value !== JSON.stringify(d
 async function run(action: () => Promise<void>) { if (busy.value || props.disabled) return; busy.value = true; emit('busy', true); error.value = ''; try { await action(); } catch (e) { error.value = e instanceof Error ? e.message : '操作失败'; throw e; } finally { busy.value = false; emit('busy', false); } }
 async function upload(event: Event) {
   const files = Array.from((event.target as HTMLInputElement).files || []); (event.target as HTMLInputElement).value = '';
-  await run(async () => { remember(); for (const file of (replaceImageId ? files.slice(0, 1) : files)) { const result = await uploadFile(file, 'PRODUCT'); const uploadedImage = new Image(); uploadedImage.src = result.url; await uploadedImage.decode(); const imageHeight = Math.min(page.value.height - 240, 670 * uploadedImage.height / uploadedImage.width); if (!alive) return; const replacing = page.value.nodes.find(n => n.id === replaceImageId); if (replacing) { replacing.src = result.url; replacing.cropX = replacing.cropY = 0; replacing.cropWidth = replacing.cropHeight = 1; continue; } page.value.nodes.push({ id: uid(), type: 'image', x: 40, y: 220, width: Math.min(670, imageHeight * uploadedImage.width / uploadedImage.height), height: imageHeight, rotation: 0, fill: 'transparent', src: result.url }); } publish(); }).catch(() => {});
+  const target = replaceImageId ? page.value.nodes.find(node => node.id === replaceImageId) : undefined;
+  await run(async () => {
+    const blank = doc.value.pages.length === 1 && !doc.value.pages[0].nodes.length;
+    if (!target && files.length > 12 - (blank ? 0 : doc.value.pages.length)) throw new Error('详情图最多12屏');
+    remember();
+    for (const file of target ? files.slice(0,1) : files) {
+      const {url} = await uploadFile(file,'PRODUCT');
+      if (!alive) return;
+      if (target) {
+        target.src = url;
+        target.cropX = target.cropY = 0;
+        target.cropWidth = target.cropHeight = 1;
+      } else {
+        const nextPage = await imagePage(url);
+        if (!alive) return;
+        if (doc.value.pages.length === 1 && !doc.value.pages[0].nodes.length) doc.value.pages.splice(0,1);
+        doc.value.pages.push(nextPage);
+        index.value = doc.value.pages.length - 1;
+        selectedId.value = '';
+      }
+      publish();
+    }
+  }).catch(() => {});
 }
 const exported = new Map<string, string>();
 let pendingSave: Promise<string | undefined> | undefined;

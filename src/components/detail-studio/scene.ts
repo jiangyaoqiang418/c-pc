@@ -28,3 +28,10 @@ export function textLines(node: Api.DetailStudio.Node): string[] {
   return lines;
 }
 export function nodeTransform(node: Api.DetailStudio.Node) { return `translate(${node.x} ${node.y}) rotate(${node.rotation || 0})`; }
+
+export async function imagePage(url:string){
+     const img=new Image();img.src=url;await img.decode();
+     const scale=Math.min(750/img.naturalWidth,1125/img.naturalHeight),width=img.naturalWidth*scale,height=img.naturalHeight*scale;
+     const page:Api.DetailStudio.Page={id:uid(),width:750,height:1125,background:'#ffffff',nodes:[{id:uid(),type:'image',src:url,width,height,x:(750-width)/2,y:(1125-height)/2,rotation:0,fill:'transparent'}]};
+  return page;
+}
