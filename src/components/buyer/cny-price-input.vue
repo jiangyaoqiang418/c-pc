@@ -5,7 +5,7 @@ import { exactTransactionAmount } from '@/components/wallet/decimal-amount';
 import { referenceRates, referenceRateStale, retainReferenceRates } from '@/composables/use-reference-rates';
 import { convertCnyToUsdt, convertUsdtToCny } from '@/utils/price-conversion';
 
-const props = defineProps<{ modelValue: string; id: string; disabled?: boolean }>();
+const props = defineProps<{ modelValue: string; id: string; disabled?: boolean; required?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 const cny = ref('');
 const edited = ref(false);
@@ -31,7 +31,7 @@ const quoteText = computed(() => appliedRate.value || (rate.value ? String(rate.
 
 <template>
   <div class="cny-price">
-    <div class="price-row"><Input :id="id" :model-value="cny" :disabled="disabled || !rate" inputmode="decimal" autocomplete="off" placeholder="请输入人民币售价" required aria-label="售价（人民币）" @update:model-value="update" /><output :for="id">≈ {{ exactTransactionAmount(modelValue).value || '—' }} USDT</output></div>
+    <div class="price-row"><Input :id="id" :model-value="cny" :disabled="disabled || !rate" inputmode="decimal" autocomplete="off" placeholder="请输入人民币售价" :required="required !== false" aria-label="售价（人民币）" @update:model-value="update" /><output :for="id">≈ {{ exactTransactionAmount(modelValue).value || '—' }} USDT</output></div>
     <small v-if="quoteText">1 USDT ≈ ¥{{ quoteText }}，按输入时汇率折算，以 USDT 结算。</small>
     <small v-if="!rate" role="status">汇率暂不可用，更新后可输入人民币售价。</small>
   </div>

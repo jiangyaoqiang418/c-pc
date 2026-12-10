@@ -120,6 +120,18 @@ const galleryImages = computed(() => {
   const image = selectedSku.value?.image;
   return image ? [{ url: image, name: '所选规格', type: 'image' as const, sort: 0 }, ...images.filter(item => item.url !== image)] : images;
 });
+function listedOptions(groupIndex: number, respectSelection: boolean) {
+  const groups = product.value?.specGroups ?? [];
+  const group = groups[groupIndex];
+  if (!group) return [];
+  return group.options.filter(option => {
+    const selection: Record<string,string> = { [group.name]:option };
+    if (respectSelection) for (const prior of groups.slice(0,groupIndex)) {
+      if (selectedSpecs.value[prior.name]) selection[prior.name]=selectedSpecs.value[prior.name];
+    }
+    return product.value?.skus?.some(sku=>sku.enabled && skuMatchesSelection(sku,selection));
+  });
+}
 function optionAvailable(groupIndex: number, option: string) {
   const groups = product.value?.specGroups ?? [];
   const selection: Record<string, string> = { [groups[groupIndex].name]: option };
@@ -618,7 +630,7 @@ function share() {
             <template v-if="product.hasSku">
               <template v-for="(group, groupIndex) in product.specGroups" :key="group.name">
                 <label>{{ group.name }} <small>{{ selectedSpecs[group.name] || '请选择' }}</small></label>
-                <div class="option-row"><button v-for="option in group.options" :key="option" type="button" :class="{ active:selectedSpecs[group.name] === option }" :aria-pressed="selectedSpecs[group.name] === option" :disabled="!optionAvailable(groupIndex, option)" @click="selectSpec(groupIndex, option)">{{ option }}</button></div>
+                <div class="option-row"><button v-for="option in listedOptions(groupIndex,true)" :key="option" type="button" :class="{ active:selectedSpecs[group.name] === option }" :aria-pressed="selectedSpecs[group.name] === option" :disabled="!optionAvailable(groupIndex, option)" @click="selectSpec(groupIndex, option)">{{ option }}</button></div>
               </template>
             </template>
             <template v-else><label>规格</label><div class="option-row"><button type="button" class="active" aria-pressed="true">标准规格</button></div></template>
@@ -645,7 +657,7 @@ function share() {
           <template v-if="tab === '商品详情'">
             <ProductDescription :description="product.description" :detail-design-json="product.detailDesignJson">
               <ProductParameters :parameters="product.parameters || []" />
-              <template #system><dl class="spec-table"><dt>品牌</dt><dd><RouterLink v-if="product.brand?.enabled" :to="{ path:'/brand', query:{ brandId:String(product.brand.id) } }">{{ product.brand.name }}</RouterLink><template v-else>{{ product.brand?.name || '品牌信息未提供' }}</template></dd><dt>商品名称</dt><dd>{{ product.title }}</dd><template v-for="group in product.specGroups" :key="group.name"><dt>{{ group.name }}</dt><dd>{{ group.options.join(' / ') }}</dd></template><template v-if="!product.hasSku"><dt>规格</dt><dd>标准规格</dd></template><dt>库存</dt><dd>{{ product.stock }} 件</dd><dt>售后服务</dt><dd>{{ aftersaleMeta?.label || '—' }}</dd><dt>配送方式</dt><dd>{{ product.overseasCustoms ? '海外直邮' : '普通配送' }}</dd><dt>所属分类</dt><dd>{{ product.categoryPath || '未提供分类名称' }}</dd><dt>上架时间</dt><dd>{{ formatDateValue(product.publishedAt || product.createdAt, true) }}</dd><dt>收藏数量</dt><dd>{{ favoriteCountError ? '待刷新' : product.favoriteCount ?? '—' }}</dd></dl></template>
+              <template #system><dl class="spec-table"><dt>品牌</dt><dd><RouterLink v-if="product.brand?.enabled" :to="{ path:'/brand', query:{ brandId:String(product.brand.id) } }">{{ product.brand.name }}</RouterLink><template v-else>{{ product.brand?.name || '品牌信息未提供' }}</template></dd><dt>商品名称</dt><dd>{{ product.title }}</dd><template v-for="(group,groupIndex) in product.specGroups" :key="group.name"><dt>{{ group.name }}</dt><dd>{{ listedOptions(groupIndex,false).join(' / ') }}</dd></template><template v-if="!product.hasSku"><dt>规格</dt><dd>标准规格</dd></template><dt>库存</dt><dd>{{ product.stock }} 件</dd><dt>售后服务</dt><dd>{{ aftersaleMeta?.label || '—' }}</dd><dt>配送方式</dt><dd>{{ product.overseasCustoms ? '海外直邮' : '普通配送' }}</dd><dt>所属分类</dt><dd>{{ product.categoryPath || '未提供分类名称' }}</dd><dt>上架时间</dt><dd>{{ formatDateValue(product.publishedAt || product.createdAt, true) }}</dd><dt>收藏数量</dt><dd>{{ favoriteCountError ? '待刷新' : product.favoriteCount ?? '—' }}</dd></dl></template>
             </ProductDescription>
             <p class="purchase-hint">请核对当前商品资料、包装清单、配送与售后信息后购买。</p>
           </template>

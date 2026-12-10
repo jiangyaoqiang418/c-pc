@@ -39,6 +39,19 @@ function imageValues(sku: ProductSkuEditorState['skus'][number], index: number) 
   skuImages.set(key, { url:sku.image, values });
   return values;
 }
+const marked = ref<string[]>([]);
+const bulkPrice = ref('');
+const bulkStock = ref('');
+function applyBatch() {
+  if (!marked.value.length || (!bulkPrice.value && !bulkStock.value)) return Message.warning('请选择规格并填写售价或库存');
+  if (bulkStock.value && (!/^\d+$/.test(bulkStock.value) || Number(bulkStock.value)>2147483647)) return Message.warning('请输入有效库存');
+  change(next => next.skus.forEach((sku,i) => {
+    if (!marked.value.includes(rowKey(sku,i))) return;
+    if (bulkPrice.value) sku.price = bulkPrice.value;
+    if (bulkStock.value) sku.stock = bulkStock.value;
+  }));
+  Message.success('已应用至所选规格');
+}
 function addGroup() { if (!busy.value && props.modelValue.groups.length < 3) change(next => next.groups.push({ name: '', options: [''] })); }
 function removeGroup(index: number) {
   if (busy.value) return;
@@ -67,7 +80,7 @@ function addSku() {
     if (props.modelValue.skus.length >= 200) throw new Error('最多保留 200 个 SKU');
     if (specs.some(spec => !groups.value.find(group => group.name === spec.name)?.options.includes(spec.value))) throw new Error('请重新选择规格选项');
     if (props.modelValue.skus.some(sku => specs.every(spec => sku.specs.some(item => item.name === spec.name && item.value === spec.value)))) throw new Error('该规格组合已存在');
-    change(next => next.skus.push({ key:'new:' + Date.now() + ':' + ++nextSkuKey, specs, price: '', stock: '0', enabled: true, image: '' }));
+    change(next => next.skus.push({ key:'new:' + Date.now() + ':' + ++nextSkuKey, specs, price: '', stock: '0', enabled: false, image: '' }));
   } catch (error) { Message.warning((error as Error).message); }
 }
 function generateSkus() {
@@ -76,7 +89,7 @@ function generateSkus() {
     const missing = missingProductSkuCombinations(props.modelValue);
     if (!missing.length) return Message.info('所有规格组合均已添加，原有价格、库存和图片保持保留');
     change(next => {
-      next.skus.push(...missing.map(specs => ({ key:'new:' + Date.now() + ':' + ++nextSkuKey, specs, price:'', stock:'0', enabled:true, image:'' })));
+      next.skus.push(...missing.map(specs => ({ key:'new:' + Date.now() + ':' + ++nextSkuKey, specs, price:'', stock:'0', enabled:false, image:'' })));
     });
     Message.success(`已新增 ${missing.length} 个组合，请填写价格、库存和图片`);
   } catch (error) { Message.warning((error as Error).message); }
@@ -86,7 +99,7 @@ function removeSku(index: number) {
   const sku = props.modelValue.skus[index];
   const remove = () => change(next => { next.skus.splice(index, 1); });
   if (sku.id === undefined || sku.id === null) { remove(); return; }
-  confirmation = Modal.confirm({ title: '移除已有 SKU？', content: '提交商品后将移除此规格，历史订单快照保留。如只需暂停售卖，可改为停用。', onOk: remove });
+  confirmation = Modal.confirm({ title: '移除已有 SKU？', content: '提交商品后将移除此规格，历史订单快照保留。如只需暂停售卖，可取消上架。', onOk: remove });
 }
 function setUploading(index: number, value: boolean) {
   if (value) uploadingRows.add(index); else uploadingRows.delete(index);
@@ -108,15 +121,16 @@ function updateImage(index: number, images: string[]) { change(next => { next.sk
       </div>
       <button type="button" class="outline" data-add-spec :disabled="busy || modelValue.groups.length >= 3" @click="addGroup">添加规格组</button>
       <div v-if="groups.length" class="sku-add"><div v-for="(group, index) in groups" :key="index" class="buyer-field"><Label :for="contextKey + '-pick-' + index">{{ group.name || '规格组 ' + (index + 1) }}</Label><Select :model-value="selection.get(group.name) || group.options[0] || undefined" :disabled="busy || !group.name || group.options.some(option => !option)" @update:model-value="selection.set(group.name, String($event))"><SelectTrigger :id="contextKey + '-pick-' + index"><SelectValue placeholder="选择选项" /></SelectTrigger><SelectContent><SelectItem v-for="option in [...new Set(group.options)].filter(Boolean)" :key="option" :value="option">{{ option }}</SelectItem></SelectContent></Select></div><button type="button" class="outline" :disabled="busy || modelValue.skus.length >= 200" @click="addSku">添加此组合</button></div>
-      <div class="sku-generate" data-generate-skus tabindex="-1"><button type="button" class="primary" :disabled="busy || !groups.length" @click="generateSkus">一键生成全部规格组合</button><span class="helper">只补充缺失组合，保留已有价格、库存、图片和启停状态。</span></div>
+      <div class="sku-generate" data-generate-skus tabindex="-1"><button type="button" class="primary" :disabled="busy || !groups.length" @click="generateSkus">一键生成全部规格组合</button><span class="helper">只补充缺失组合，保留已有价格、库存、图片和上架状态。</span></div>
       <div v-if="modelValue.skus.length" class="sku-table-wrap" role="region" aria-label="商品规格组合编辑表，可横向滚动" tabindex="0">
-        <table class="sku-table"><caption class="sr-only">逐行填写规格价格、库存和图片</caption><thead><tr><th v-for="group in groups" :key="group.name" scope="col">{{ group.name }}</th><th scope="col">售价（人民币）<span aria-hidden="true"> *</span></th><th scope="col">库存<span aria-hidden="true"> *</span></th><th scope="col">规格图片</th><th scope="col">启用</th><th scope="col">操作</th></tr></thead>
+        <div class="sku-add"><label>批量售价（人民币）<CnyPriceInput :id="contextKey + '-batch-price'" v-model="bulkPrice" :required="false" :disabled="busy"/></label><label>批量库存<Input v-model="bulkStock" inputmode="numeric" placeholder="留空则保留原库存"/></label><button type="button" class="outline" :disabled="busy" @click="applyBatch">应用到所选规格</button></div>
+        <table class="sku-table"><caption class="sr-only">逐行填写规格价格、库存和图片</caption><thead><tr><th><input type="checkbox" aria-label="全选规格" :checked="modelValue.skus.every((s,i)=>marked.includes(rowKey(s,i)))" @change="marked = ($event.target as HTMLInputElement).checked ? modelValue.skus.map(rowKey) : []"/></th><th v-for="group in groups" :key="group.name" scope="col">{{ group.name }}</th><th scope="col">售价（人民币）<span aria-hidden="true"> *</span></th><th scope="col">库存<span aria-hidden="true"> *</span></th><th scope="col">规格图片</th><th scope="col">上架</th><th scope="col">操作</th></tr></thead>
           <tbody><tr v-for="(sku, index) in modelValue.skus" :key="rowKey(sku, index)">
-            <td v-for="group in groups" :key="group.name">{{ sku.specs.find(spec => spec.name === group.name)?.value || '待补充' }}</td>
+            <td><input type="checkbox" v-model="marked" :value="rowKey(sku,index)" aria-label="选择规格"/></td><td v-for="group in groups" :key="group.name">{{ sku.specs.find(spec => spec.name === group.name)?.value || '待补充' }}</td>
             <td><CnyPriceInput :id="contextKey + '-sku-price-' + index" :model-value="sku.price" :disabled="busy" @update:model-value="change(next => { next.skus[index].price = $event; })" /></td>
             <td><Input required :id="contextKey + '-sku-stock-' + index" :aria-label="`第 ${index + 1} 个规格库存`" placeholder="库存数量" :model-value="sku.stock" inputmode="numeric" autocomplete="off" :disabled="busy" @update:model-value="change(next => { next.skus[index].stock = String($event); })" /></td>
             <td class="sku-image-cell"><AftersaleEvidenceUploader :key="contextKey + ':' + rowKey(sku, index)" :model-value="imageValues(sku, index)" :max="1" scene="PRODUCT" :disabled="disabled || (uploadingRows.size > 0 && !uploadingRows.has(index))" @update:model-value="updateImage(index, $event)" @uploading="setUploading(index, $event)" @uploaded="emit('uploaded', $event)" /><small class="helper">留空使用商品封面</small></td>
-            <td><label class="sku-enabled"><input type="checkbox" :aria-label="`启用第 ${index + 1} 个规格`" :checked="sku.enabled" :disabled="busy" @change="change(next => { next.skus[index].enabled = ($event.target as HTMLInputElement).checked; })" /><span>{{ sku.enabled ? '启用' : '停用' }}</span></label></td>
+            <td><label class="sku-enabled"><input type="checkbox" :aria-label="`上架第 ${index + 1} 个规格`" :checked="sku.enabled" :disabled="busy" @change="change(next => { next.skus[index].enabled = ($event.target as HTMLInputElement).checked; })" /><span>{{ sku.enabled ? '上架' : '停用' }}</span></label></td>
             <td><button type="button" class="text-button sku-remove" :aria-label="`移除第 ${index + 1} 个规格组合`" :disabled="busy" @click="removeSku(index)">移除</button></td>
           </tr></tbody>
         </table>

@@ -91,12 +91,12 @@ export function validateProductSkuWrite(groups: Api.RealProduct.ProductSpecGroup
     }
     if (sku.enabled) {
       stock += sku.stock;
-      if (stock > 2147483647) throw new Error('启用 SKU 的总库存不能超过 2147483647');
+      if (stock > 2147483647) throw new Error('已上架规格 的总库存不能超过 2147483647');
       if (price === undefined || compareDecimalAmount(amount.value, price) === -1) price = amount.value;
     }
     return { id: sku.id, specs, price: amount.value, stock: sku.stock, enabled: sku.enabled, image };
   });
-  if (price === undefined) throw new Error('至少启用一个 SKU');
+  if (price === undefined) throw new Error('请至少上架一个规格');
   return { specGroups, skus: normalizedSkus, price, stock };
 }
 

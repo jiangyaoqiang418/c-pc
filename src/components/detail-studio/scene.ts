@@ -1,6 +1,6 @@
 export const palette = { dark: { background: '#101114', text: '#f4f4f5', accent: '#b9c8ff' }, light: { background: '#f5f5f7', text: '#171719', accent: '#3556a8' }, warm: { background: '#f2eee7', text: '#302a24', accent: '#88603e' } };
 export const uid = () => crypto.randomUUID();
-export function blankPage(theme: Api.DetailStudio.Document['theme']): Api.DetailStudio.Page { return { id: uid(), width: 750, height: 950, background: palette[theme].background, nodes: [] }; }
+export function blankPage(theme: Api.DetailStudio.Document['theme']): Api.DetailStudio.Page { return { id: uid(), width: 750, height: 1125, background: palette[theme].background, nodes: [] }; }
 export function newDocument(): Api.DetailStudio.Document { return { schemaVersion: 1, theme: 'dark', mode: 'mixed', pages: [blankPage('dark')] }; }
 export function parseScene(source?: string): Api.DetailStudio.Document | undefined {
   if (!source) return;

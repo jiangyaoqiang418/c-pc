@@ -4,7 +4,6 @@ import { vRequiredFeedback } from '@/directives/required-feedback';
 import CnyPriceInput from './cny-price-input.vue';
 import { matchTitleCategory } from '@/utils/title-category';
 import ProductSourceSelect from './product-source-select.vue';
-import ProductImagePrefill from './product-image-prefill.vue';
 import { fetchDetailCapability } from '@/service/api/detail-studio';
 import ProductSourceBadge from '@/components/common/product-source-badge.vue';
 import { normalizeProductSource } from '@/utils/product-source';
@@ -38,7 +37,7 @@ import { buyerProductDraftKey, readBuyerProductDraft, saveBuyerProductDraft, typ
 import { fetchCreateCategoryOptions, includeCategoryParents, isSelectableCategory, type CategoryOption } from '@/service/api/category';
 import { createLatestRequestGuard } from '@/utils/latest-request';
 import { createUnsavedFormState } from '@/composables/use-unsaved-form';
-import { plainTextToRichText, richTextError, sanitizeRichText } from '@/utils/rich-text';
+import { richTextError, sanitizeRichText } from '@/utils/rich-text';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
 import { useUserStore } from '@/stores';
 import { exactTransactionAmount } from '@/components/wallet/decimal-amount';
@@ -170,6 +169,18 @@ const form = reactive<FormState>({
   description: '',
   images: []
 });
+const deliveryName = '承诺发货时间';
+const deliveryRow = computed(() => form.parameters.find(row => row.name === deliveryName && row.groupName === '配送信息'));
+const editableParameters = computed({
+  get: () => form.parameters.filter(row => row !== deliveryRow.value),
+  set: (rows: Api.RealProduct.ProductParameter[]) => { form.parameters = deliveryRow.value ? [...rows,deliveryRow.value] : rows; }
+});
+function updateDelivery(event:Event) {
+  const input = event.target as HTMLInputElement;
+  if (!input.checkValidity()) { input.reportValidity(); return; }
+  const rows = editableParameters.value;
+  form.parameters = input.value ? [...rows,{name:deliveryName,groupName:'配送信息',value:'付款后' + input.value + '小时内发货',highlighted:false}] : [...rows];
+}
 const amountTexts = reactive({ price:'100', shippingFee:'0', tax:'0' });
 if (props.initialProduct) {
   const p = props.initialProduct;
@@ -405,38 +416,6 @@ function selectBrand(value: unknown) {
   }
 }
 
-function applyImagePrefill(suggestion: Api.RealProduct.ImagePrefillSelection) {
-  if (draftBlocked.value) return;
-  try {
-    const description = suggestion.description === undefined ? undefined : plainTextToRichText(suggestion.description);
-    const issue = description === undefined ? '' : richTextError(description);
-    if (issue) throw new Error(issue);
-    if (suggestion.parameters) validateProductDetails([], suggestion.parameters);
-    if (suggestion.category && !isSelectableCategory(cascaderOptions.value, suggestion.category.id)) {
-      suggestion = { ...suggestion, category: undefined };
-      Message.warning('建议分类不可选，请手动选择；其余信息继续填入');
-    }
-    const categoryIds = suggestion.category && (suggestion.overwrite || !form.categoryId)
-      ? [suggestion.category.id, ...form.categoryIds.filter(id => String(id) !== String(suggestion.category!.id))] : form.categoryIds;
-    validateProductDetails(includeCategoryParents(cascaderOptions.value, categoryIds), []);
-    if (suggestion.title !== undefined && (suggestion.overwrite || !form.title.trim())) form.title = suggestion.title;
-    if (suggestion.category && (suggestion.overwrite || !form.categoryId)) { form.categoryId = suggestion.category.id; form.categoryIds = categoryIds; }
-    if (suggestion.brand && (suggestion.overwrite || !form.brandId)) { suggestedBrand.value = suggestion.brand; form.brandId = suggestion.brand.id; }
-    if (suggestion.parameters?.length) {
-      if (suggestion.overwrite) form.parameters = form.parameters.filter(p => !suggestion.parameters!.some(s => s.name.trim() === p.name.trim()));
-      const existing = new Set(form.parameters.map(p => p.name.trim()));
-      form.parameters.push(...suggestion.parameters.filter(p => !existing.has(p.name.trim())).map(p => ({ ...p })));
-    }
-    if (description !== undefined && !form.detailDesignJson && !form.description?.trim()) {
-      form.description = description;
-    }
-    if (suggestion.specGroups?.length && !skuEditor.value.groups.length && !skuEditor.value.skus.length) {
-      skuEditor.value = { enabled: true, groups: suggestion.specGroups.map(g => ({ name: g.name, options: [...g.options] })), skus: [] };
-    }
-    Message.success('已填入所选建议，请核对商品信息后提交');
-  } catch (cause) { Message.warning(cause instanceof Error ? cause.message : '建议暂不能填入，原表单已保留'); }
-}
-
 async function reloadCategories(showSuccess = false) {
   const isCurrent = categoryGuard.begin();
   categoryLoading.value = true;
@@ -560,9 +539,9 @@ const previewCategory = computed(() => {
       <div class="buyer-two-cols buyer-category-fields"><div class="buyer-field"><Label for="product-category">商品分类 <span>*</span></Label><div class="category-row"><CategoryPicker id="product-category" v-model="form.categoryId" v-model:model-values="form.categoryIds" @update:model-value="categoryManual = true" multiple :max="20" :options="cascaderOptions" :loading="categoryLoading" :disabled="submitting" /><Button class="outline" type="button" variant="outline" :disabled="categoryLoading || submitting" @click="reloadCategories(true)">{{ categoryLoading ? '读取中…' : '刷新分类' }}</Button></div><Alert v-if="categoryLoadError" variant="destructive"><AlertDescription>{{ categoryLoadError }}<Button type="button" variant="ghost" size="sm" :disabled="categoryLoading" @click="reloadCategories()">重新加载</Button></AlertDescription></Alert></div><div class="buyer-field"><span class="text-sm font-medium leading-none">没有合适的分类？</span><Button class="outline" type="button" variant="outline" :disabled="draftBlocked" @click="router.push('/buyer/categories/apply')">申请新增分类 →</Button></div></div>
       <div class="buyer-field"><Label for="product-brand">商品品牌</Label><div class="category-row"><Input v-model="brandKeyword" :disabled="submitting || brandLoading" placeholder="搜索品牌名称" @keydown.enter="onBrandSearchEnter" /><Button class="outline" type="button" variant="outline" :disabled="submitting || brandLoading" @click="loadBrands(false, true)">{{ brandLoading ? '读取中…' : '搜索品牌' }}</Button></div><Select v-model:open="brandSelectOpen" :model-value="form.brandId == null ? '__none__' : String(form.brandId)" :disabled="submitting" @update:model-value="selectBrand"><SelectTrigger id="product-brand"><SelectValue :placeholder="selectedBrandLabel || '可选，未关联品牌'">{{ form.brandId == null ? '未关联品牌' : selectedBrandLabel || '当前关联品牌' }}</SelectValue></SelectTrigger><SelectContent><SelectItem value="__none__">未关联品牌</SelectItem><SelectItem v-if="suggestedBrand && !brands.some(brand => String(brand.id) === String(suggestedBrand!.id))" :value="String(suggestedBrand.id)" :text-value="suggestedBrand.name">{{ suggestedBrand.name }}</SelectItem><SelectItem v-if="form.brandId != null && String(form.brandId) !== String(suggestedBrand?.id) && !brands.some(brand => String(brand.id) === String(form.brandId))" :value="String(form.brandId)" disabled>{{ selectedBrandLabel || '当前关联品牌' }}{{ initialProduct?.brand?.enabled === false ? '（已停用）' : '' }}</SelectItem><SelectItem v-if="!brands.length && !brandLoading" value="__empty__" disabled>未找到可选品牌，可调整关键词或申请新增品牌</SelectItem><SelectItem v-for="brand in brands" :key="String(brand.id)" :value="String(brand.id)" :text-value="brand.name" :disabled="!brand.enabled"><BrandMark :src="brand.logo" :name="brand.name" />{{ brand.name }}</SelectItem></SelectContent></Select><p v-if="brandError" class="error-text" role="alert">{{ brandError }}</p><Button v-if="brands.length < brandTotal" type="button" class="outline" variant="outline" :disabled="brandLoading || submitting" @click="loadBrands(true, true)">加载更多品牌</Button><BrandApplications :disabled="draftBlocked" @busy="uploadStates.brand = $event" @selected="brand => { form.brandId = brand.id; brands = [brand, ...brands.filter(row => String(row.id) !== String(brand.id))]; }" /></div>
       <div class="buyer-field"><Label>商品图片 <span>*</span></Label><p class="helper">至少 1 张，最多 6 张。</p><AftersaleEvidenceUploader :key="draftRevision" class="buyer-upload-grid" data-product-images tabindex="-1" :model-value="form.images" @update:model-value="updateProductImages" :cover-mode="true" scene="PRODUCT" :max="6" :disabled="submitting || uploadStates.prefill || uploadStates.description || uploadStates.details || uploadStates.skus || !currentContext" @uploading="uploadStates.product = $event" @uploaded="onUploaded" /></div>
-      <ProductImagePrefill v-if="currentContext && aiCapability?.enabled" :key="draftRevision" :image-count="form.images.length" @product-image="addRecognizedProductImage" :context-key="(draftKey || 'no-owner') + ':' + draftRevision" :disabled="submitting || savingDraft || uploadStates.product || uploadStates.description || uploadStates.details || uploadStates.skus || uploadStates.brand || !currentContext" @busy="uploadStates.prefill = $event" @apply="applyImagePrefill" />
     </section>
-    <BuyerProductDetails v-model:parameters="form.parameters" :evidence="listing?.parameterEvidence" :disabled="draftBlocked" />
+    <section class="paper buyer-field"><Label for="dispatch-hours">承诺发货时间（付款后）</Label><Input id="dispatch-hours" type="number" min="1" step="1" placeholder="小时数，例如 48" :model-value="deliveryRow?.value.match(/\d+/)?.[0] || ''" @change="updateDelivery"/></section>
+    <BuyerProductDetails :can-recognize="!!aiCapability?.enabled" @busy="uploadStates.prefill = $event" v-model:parameters="editableParameters" :evidence="listing?.parameterEvidence" :disabled="draftBlocked" />
     <section class="paper"><header class="buyer-number-heading"><span>02</span><div><h2>价格与配送</h2><p>按 USDT 结算，运费与税费单独展示。</p></div></header>
       <BuyerProductSkus :key="draftRevision" v-model="skuEditor" :context-key="(draftKey || 'no-owner') + ':' + draftRevision" :disabled="submitting || uploadStates.product || uploadStates.description || uploadStates.details || !currentContext" @uploading="uploadStates.skus = $event" @uploaded="onUploaded" />
       <div class="buyer-two-cols"><div v-if="!skuEditor.enabled" class="buyer-field"><Label for="product-price">售价（人民币）<span>*</span></Label><CnyPriceInput id="product-price" v-model="amountTexts.price" :disabled="submitting" /></div><div v-if="!skuEditor.enabled" class="buyer-field"><Label for="product-stock">库存 <span>*</span></Label><AmountInput id="product-stock" :model-value="form.stock" :disabled="submitting" :min="0" :max="2147483647" :precision="0" placeholder="请输入库存数量" @update:model-value="form.stock = $event ?? NaN"  required /></div><div class="buyer-field"><Label for="product-shipping">运费（USDT）</Label><Input id="product-shipping" v-model="amountTexts.shippingFee" inputmode="decimal" autocomplete="off" :disabled="submitting" placeholder="免运费填 0" /></div><div class="buyer-field"><Label for="product-tax">税费（USDT）</Label><Input id="product-tax" v-model="amountTexts.tax" inputmode="decimal" autocomplete="off" :disabled="submitting" placeholder="无税费填 0" /></div></div>
@@ -570,7 +549,7 @@ const previewCategory = computed(() => {
       <label class="buyer-switch" for="product-overseas"><span><b>海外直邮</b><small>海外过关后不可退，购买时向顾客提示。</small></span><input id="product-overseas" v-model="form.overseasCustoms" type="checkbox" role="switch" :disabled="submitting" /></label>
     </section>
     <section class="paper detail-editor-section"><header class="buyer-number-heading"><span>03</span><div><h2>商品详情</h2><p>AI 设计或手工制作，保存后仍可编辑每个图层。</p></div></header>
-      <DetailEditor :initial-task="listing?.binding" :initial-introduction="listing?.introduction" :load-capability="loadAiCapability" v-if="canvasEnabled" :key="draftRevision" ref="studio" :model-value="form.detailDesignJson" :revision-id="form.designRevisionId" :document-key="form.designDocumentKey" :title="form.title" :product-images="[...form.images, ...skuEditor.skus.map(s => s.image).filter(Boolean)]" :product-parameters="form.parameters" :product-context="{ category: previewCategory, brand: brands.find(b => String(b.id) === String(form.brandId))?.name || suggestedBrand?.name || initialProduct?.brand?.name || '', specGroups: skuEditor.enabled ? skuEditor.groups : [], skuSpecs: skuEditor.skus.map(s => ({ specs: s.specs, image: s.image })) }" :disabled="submitting || !currentContext" @busy="uploadStates.details = $event" @change="updateDesign" />
+      <DetailEditor :initial-task="listing?.binding" :initial-introduction="listing?.introduction" :load-capability="loadAiCapability" v-if="canvasEnabled" :key="draftRevision" ref="studio" :model-value="form.detailDesignJson" :revision-id="form.designRevisionId" :document-key="form.designDocumentKey" :title="form.title" :product-images="[...form.images, ...skuEditor.skus.map(s => s.image).filter(Boolean)]" :product-parameters="form.parameters" :product-context="{ source:form.source, description:form.description, category: previewCategory, brand: brands.find(b => String(b.id) === String(form.brandId))?.name || suggestedBrand?.name || initialProduct?.brand?.name || '', specGroups: skuEditor.enabled ? skuEditor.groups : [], skuSpecs: skuEditor.skus.map(s => ({ specs: s.specs, image: s.image, enabled:s.enabled,price:s.price,stock:s.stock })) }" :disabled="submitting || !currentContext" @busy="uploadStates.details = $event" @change="updateDesign" />
       <template v-else><p>当前商品使用富文本详情，原内容保持可编辑。</p><button type="button" class="outline" @click="canvasEnabled = true">创建画布详情（保存后替换原描述）</button><RichTextEditor :model-value="form.description" @update:model-value="updateDescription" :disabled="submitting || !currentContext" @uploading="uploadStates.description = $event" @uploaded="onUploaded" /><BuyerDetailImages :model-value="form.description" @update:model-value="updateDescription" :context="(draftKey || 'no-owner') + ':' + draftRevision" :disabled="submitting || !currentContext" @uploading="uploadStates.details = $event" @uploaded="onUploaded" /></template>
     </section>
     <p v-if="uploading" class="buyer-inline-hint" role="status">{{ uploadStates.prefill ? '正在识别商品信息，请稍候。' : '图片正在上传，请稍候。' }}</p>

@@ -1,9 +1,42 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { ParameterEvidence } from '@/service/api/listing-draft';
-const props = defineProps<{ parameters: Api.RealProduct.ProductParameter[]; disabled?: boolean; evidence?: ParameterEvidence[] }>();
+import { uploadAiImage } from '@/service/api/ai';
+import { prefillProductImage } from '@/service/api/product';
+const picker = ref<HTMLInputElement>();
+const recognizing = ref(false);
+const issue = ref('');
+const choices = ref<{row:Api.RealProduct.ProductParameter; selected:boolean}[]>([]);
+async function recognize(event:Event) {
+  const input = event.target as HTMLInputElement;
+  const files = [...(input.files || [])]; input.value='';
+  if (!files.length || !props.canRecognize || recognizing.value) return;
+  recognizing.value=true; emit('busy',true); issue.value=''; choices.value=[];
+  try {
+    for (const file of files) {
+      const uploaded = await uploadAiImage(file);
+      const result = await prefillProductImage({fileId:uploaded.id,hint:'仅识别商品参数；将上方重点参数卡标记为详情摘要。'});
+      for (const row of result.parameters) {
+        if (choices.value.some(x=>x.row.name===row.name && x.row.value===row.value)) continue;
+        choices.value.push({row,selected:!props.parameters.some(p=>p.name===row.name) && !choices.value.some(x=>x.row.name===row.name)});
+      }
+    }
+    if (!choices.value.length) issue.value='图片中未识别到参数';
+  } catch(e) { issue.value=(e as Error).message; }
+  finally { recognizing.value=false; emit('busy',false); }
+}
+function accept() {
+  const rows=props.parameters.map(p=>({...p}));
+  for(const {row,selected} of choices.value) {
+    if (!selected) continue;
+    const i=rows.findIndex(p=>p.name===row.name);
+    if(i<0) rows.push(row); else rows[i]=row;
+  }
+  emit('update:parameters',rows); choices.value=[];
+}
+const props = defineProps<{ parameters: Api.RealProduct.ProductParameter[]; disabled?: boolean; canRecognize?:boolean; evidence?: ParameterEvidence[] }>();
 const summaryCount = computed(() => props.parameters.filter(row => row.highlighted).length);
-const emit = defineEmits<{ 'update:parameters': [value: Api.RealProduct.ProductParameter[]] }>();
+const emit = defineEmits<{ busy:[value:boolean]; 'update:parameters': [value: Api.RealProduct.ProductParameter[]] }>();
 const text = ref('');
 watch(() => props.parameters, rows => {
   const nextText = rows.every(row => row.groupName === '参数详情') ? rows.map(row => row.value).join('')
@@ -51,7 +84,10 @@ function move(index: number, step: number) {
 
 <template>
   <section class="paper product-details-editor">
-    <h2>商品参数</h2>
+    <header class="button-row" style="justify-content:space-between"><h2>商品参数</h2><button v-if="canRecognize" type="button" class="outline" :disabled="disabled || recognizing" @click="picker?.click()">{{ recognizing ? '识别中…' : '上传图片识别' }}</button></header>
+    <input hidden ref="picker" type="file" accept="image/jpeg,image/png,image/webp,image/avif,.avif" multiple @change="recognize"/>
+    <p v-if="issue" role="alert">{{issue}}</p>
+    <div v-if="choices.length"><label v-for="(choice,i) in choices" :key="i" class="highlight"><input type="checkbox" v-model="choice.selected"/>{{choice.row.name}}：{{choice.row.value}} <small v-if="parameters.some(p=>p.name===choice.row.name)">（现值：{{parameters.find(p=>p.name===choice.row.name)?.value}}）</small></label><button type="button" class="outline" :disabled="recognizing || disabled" @click="accept">应用所选参数</button></div>
     <fieldset :disabled="disabled">
       <legend class="sr-only">商品参数</legend>
       <p class="hint">选填，可直接粘贴商品的完整参数；不填写时不展示参数。</p>
