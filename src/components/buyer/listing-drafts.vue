@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import { useUserStore } from "@/stores";
+import { buyerProductDraftKey, readBuyerProductDraft, type BuyerProductDraft } from "./buyer-product-draft";
+import { withSubmissionLock } from "@/utils/financial-submission";
 import { Button } from "@/components/ui/button";
 import BusinessPagination from "@/components/common/business-pagination.vue";
 import RichTextContent from "@/components/common/rich-text-content.vue";
@@ -23,6 +26,51 @@ const page = ref(1),
   size = ref(8),
   total = ref(0),
   rows = ref<DraftRow[]>([]);
+const user = useUserStore();
+type LocalRow = { key: string; raw: string; draft: BuyerProductDraft };
+const localRows = ref<LocalRow[]>([]);
+const selectedLocal = ref<LocalRow>();
+const localError = ref("");
+function readLocalRows() {
+  const owner = user.currentUser?.id;
+  localRows.value = [];
+  localError.value = "";
+  if (owner == null) return;
+  const createKey = buyerProductDraftKey(owner);
+  const editPrefix = buyerProductDraftKey(owner, "");
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || (key !== createKey && !key.startsWith(editPrefix))) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      try {
+        const id = key === createKey ? undefined : decodeURIComponent(key.slice(editPrefix.length));
+        const draft = readBuyerProductDraft(raw, owner, id);
+        localRows.value.push({ key, raw, draft });
+      } catch { localError.value = "有本地草稿无法读取，原记录已保留。"; }
+    }
+    localRows.value.sort((a,b) => b.draft.savedAt - a.draft.savedAt);
+  } catch { localError.value = "当前浏览器不允许读取本地草稿。"; }
+}
+function showLocal(row: LocalRow, action: "preview" | "delete") {
+  invalidate();
+  selectedLocal.value = row;
+  view.value = action;
+}
+async function removeLocal(row: LocalRow) {
+  busy.value = true;
+  try {
+    await withSubmissionLock(row.key, async () => {
+      if (String(user.currentUser?.id) !== String(row.draft.ownerId) || localStorage.getItem(row.key) !== row.raw) {
+        throw new Error("草稿已发生变化，请返回列表重新查看。");
+      }
+      localStorage.removeItem(row.key);
+    });
+    list();
+  } catch (e) { error.value = (e as Error).message; }
+  finally { busy.value = false; }
+}
 const repair = ref<LoadedListing>();
 async function showRepair(row: DraftRow) {
   busy.value = true; error.value = "";
@@ -32,7 +80,8 @@ async function showRepair(row: DraftRow) {
 }
 const selected = ref<DraftRow>(),
   view = ref<"list" | "preview" | "delete">("list"),
-  preview = ref<LoadedListing>();
+  serverPreview = ref<LoadedListing>();
+const preview = computed(() => selectedLocal.value?.draft ?? serverPreview.value);
 const scene = computed(() => parseScene(preview.value?.form.detailDesignJson));
 const labels: Record<string, string> = {
   QUEUED: "排队中",
@@ -73,8 +122,10 @@ async function refresh(target = page.value) {
 }
 function list() {
   view.value = "list";
+  readLocalRows();
+  selectedLocal.value = undefined;
   selected.value = undefined;
-  preview.value = undefined;
+  serverPreview.value = undefined;
   void refresh();
 }
 function open() {
@@ -93,13 +144,13 @@ async function show(row: DraftRow, action: "preview" | "delete") {
   invalidate();
   view.value = action;
   selected.value = row;
-  preview.value = undefined;
+  serverPreview.value = undefined;
   if (action === "delete") return;
   const id = generation;
   loading.value = true;
   try {
     const data = await loadListing(row.id, true);
-    if (id === generation) preview.value = data;
+    if (id === generation) serverPreview.value = data;
   } catch (e) {
     if (id === generation) error.value = (e as Error).message;
   } finally {
@@ -149,6 +200,19 @@ onBeforeUnmount(() => {
         <button v-if="view === 'list'" @click="refresh()">重试</button>
       </p>
       <template v-if="view === 'list'">
+        <p v-if="localError" role="alert">{{ localError }}</p>
+        <template v-if="page === 1">
+          <article v-for="row in localRows" :key="row.key" class="draft-row">
+            <div><strong>{{ row.draft.form.title || '未命名商品' }}</strong>
+              <small>本地草稿 · {{ new Date(row.draft.savedAt).toLocaleString() }}</small></div>
+            <nav>
+              <button @click="showLocal(row, 'preview')">预览</button>
+              <RouterLink :to="{ name: row.draft.productId == null ? 'buyer-product-create' : 'buyer-product-edit',
+                params: row.draft.productId == null ? {} : { id: row.draft.productId }, query: { restoreLocal: '1' } }">编辑</RouterLink>
+              <button class="danger" @click="showLocal(row, 'delete')">删除</button>
+            </nav>
+          </article>
+        </template>
         <article v-for="row in rows" :key="row.id" class="draft-row">
           <div>
             <strong>{{ row.title }}</strong
@@ -180,7 +244,7 @@ onBeforeUnmount(() => {
             </button>
           </nav>
         </article>
-        <p v-if="!rows.length && !error">
+        <p v-if="!rows.length && !localRows.length && !localError && !error">
           {{ loading ? "正在加载草稿…" : "暂无商品草稿" }}
         </p>
         <BusinessPagination
@@ -192,16 +256,16 @@ onBeforeUnmount(() => {
           @change="refresh"
         />
       </template>
-      <template v-else-if="view === 'delete' && selected">
+      <template v-else-if="view === 'delete' && (selected || selectedLocal)">
         <p>
-          确定删除「{{ selected.title }}」？删除后无法在草稿箱找回。<span
-            v-if="generating(selected)"
+          确定删除「{{ selectedLocal?.draft.form.title || selected?.title || "未命名商品" }}」？删除后无法在草稿箱找回。<span
+            v-if="selected && generating(selected)"
             >后台生成也会中止。</span
           >
         </p>
         <footer>
           <Button variant="outline" :disabled="busy" @click="list">取消</Button
-          ><Button :disabled="busy" @click="change(selected, true)"
+          ><Button :disabled="busy" @click="selectedLocal ? removeLocal(selectedLocal) : selected && change(selected, true)"
             >确认删除</Button
           >
         </footer>

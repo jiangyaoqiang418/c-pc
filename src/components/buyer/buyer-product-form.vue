@@ -275,7 +275,7 @@ async function saveDraft() {
     }
     draftError.value = '';
     markFormSaved();
-    Message.success('草稿已保存在当前浏览器');
+    Message.success('已保存，可在当前浏览器的「商品草稿」中查看');
     return true;
   } catch (error) {
     if (!currentContext.value) return false;
@@ -371,6 +371,7 @@ defineExpose({ markSaved, markSubmitted, reloadCategories });
 
 onMounted(async () => {
   readDraft();
+  if (savedDraft.value && !props.listing && router.currentRoute.value.query.restoreLocal === '1') restoreDraft();
   void loadAiCapability().catch(() => {});
   window.addEventListener('beforeunload', beforeUnload);
   await reloadCategories();
