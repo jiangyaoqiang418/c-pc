@@ -40,10 +40,17 @@ function imageValues(sku: ProductSkuEditorState['skus'][number], index: number) 
   return values;
 }
 const marked = ref<string[]>([]);
+const selectedCount = computed(() => props.modelValue.skus.filter((sku, i) => marked.value.includes(rowKey(sku, i))).length);
+function setSelectedListing(listed: boolean) {
+  if (busy.value || !selectedCount.value) return;
+  change(next => next.skus.forEach((sku, i) => {
+    if (marked.value.includes(rowKey(sku, i))) sku.enabled = listed;
+  }));
+}
 const bulkPrice = ref('');
 const bulkStock = ref('');
 function applyBatch() {
-  if (!marked.value.length || (!bulkPrice.value && !bulkStock.value)) return Message.warning('请选择规格并填写售价或库存');
+  if (!selectedCount.value || (!bulkPrice.value && !bulkStock.value)) return Message.warning('请选择规格并填写售价或库存');
   if (bulkStock.value && (!/^\d+$/.test(bulkStock.value) || Number(bulkStock.value)>2147483647)) return Message.warning('请输入有效库存');
   change(next => next.skus.forEach((sku,i) => {
     if (!marked.value.includes(rowKey(sku,i))) return;
@@ -122,14 +129,25 @@ function updateImage(index: number, images: string[]) { change(next => { next.sk
       <button type="button" class="outline" data-add-spec :disabled="busy || modelValue.groups.length >= 3" @click="addGroup">添加规格组</button>
       <div v-if="groups.length" class="sku-add"><div v-for="(group, index) in groups" :key="index" class="buyer-field"><Label :for="contextKey + '-pick-' + index">{{ group.name || '规格组 ' + (index + 1) }}</Label><Select :model-value="selection.get(group.name) || group.options[0] || undefined" :disabled="busy || !group.name || group.options.some(option => !option)" @update:model-value="selection.set(group.name, String($event))"><SelectTrigger :id="contextKey + '-pick-' + index"><SelectValue placeholder="选择选项" /></SelectTrigger><SelectContent><SelectItem v-for="option in [...new Set(group.options)].filter(Boolean)" :key="option" :value="option">{{ option }}</SelectItem></SelectContent></Select></div><button type="button" class="outline" :disabled="busy || modelValue.skus.length >= 200" @click="addSku">添加此组合</button></div>
       <div class="sku-generate" data-generate-skus tabindex="-1"><button type="button" class="primary" :disabled="busy || !groups.length" @click="generateSkus">一键生成全部规格组合</button><span class="helper">只补充缺失组合，保留已有价格、库存、图片和上架状态。</span></div>
-      <div v-if="modelValue.skus.length" class="sku-table-wrap" role="region" aria-label="商品规格组合编辑表，可横向滚动" tabindex="0">
-        <div class="sku-add"><label>批量售价（人民币）<CnyPriceInput :id="contextKey + '-batch-price'" v-model="bulkPrice" :required="false" :disabled="busy"/></label><label>批量库存<Input v-model="bulkStock" inputmode="numeric" placeholder="留空则保留原库存"/></label><button type="button" class="outline" :disabled="busy" @click="applyBatch">应用到所选规格</button></div>
-        <table class="sku-table"><caption class="sr-only">逐行填写规格价格、库存和图片</caption><thead><tr><th><input type="checkbox" aria-label="全选规格" :checked="modelValue.skus.every((s,i)=>marked.includes(rowKey(s,i)))" @change="marked = ($event.target as HTMLInputElement).checked ? modelValue.skus.map(rowKey) : []"/></th><th v-for="group in groups" :key="group.name" scope="col">{{ group.name }}</th><th scope="col">售价（人民币）<span aria-hidden="true"> *</span></th><th scope="col">库存<span aria-hidden="true"> *</span></th><th scope="col">规格图片</th><th scope="col">上架</th><th scope="col">操作</th></tr></thead>
+      <section v-if="modelValue.skus.length" class="sku-batch" aria-label="批量编辑规格">
+        <div class="batch-actions">
+          <strong>批量操作</strong><span class="helper" aria-live="polite">已选 {{ selectedCount }} / {{ modelValue.skus.length }} 项</span>
+          <button type="button" class="outline" :disabled="busy || !selectedCount" @click="setSelectedListing(true)">批量上架</button>
+          <button type="button" class="outline" :disabled="busy || !selectedCount" @click="setSelectedListing(false)">批量下架</button>
+        </div>
+        <div class="batch-fields">
+          <div><Label :for="contextKey + '-batch-price'">批量售价（人民币）</Label><CnyPriceInput :id="contextKey + '-batch-price'" v-model="bulkPrice" :required="false" :disabled="busy"/></div>
+          <div><Label :for="contextKey + '-batch-stock'">批量库存</Label><Input :id="contextKey + '-batch-stock'" v-model="bulkStock" :disabled="busy" inputmode="numeric" placeholder="输入库存"/></div>
+          <button type="button" class="outline" :disabled="busy || !selectedCount || (!bulkPrice && !bulkStock)" @click="applyBatch">应用售价 / 库存</button>
+        </div>
+      </section>
+      <div v-if="modelValue.skus.length" class="sku-table-wrap" role="region" aria-label="商品规格组合编辑表" tabindex="0">
+        <table class="sku-table"><caption class="sr-only">逐行填写规格价格、库存和图片</caption><thead><tr><th><input type="checkbox" aria-label="全选规格" :disabled="busy" :indeterminate="selectedCount > 0 && selectedCount < modelValue.skus.length" :checked="selectedCount === modelValue.skus.length" @change="marked = ($event.target as HTMLInputElement).checked ? modelValue.skus.map(rowKey) : []"/></th><th scope="col">规格组合</th><th scope="col">售价（人民币）<span aria-hidden="true"> *</span></th><th scope="col">库存<span aria-hidden="true"> *</span></th><th scope="col">规格图片</th><th scope="col">上架</th><th scope="col">操作</th></tr></thead>
           <tbody><tr v-for="(sku, index) in modelValue.skus" :key="rowKey(sku, index)">
-            <td><input type="checkbox" v-model="marked" :value="rowKey(sku,index)" aria-label="选择规格"/></td><td v-for="group in groups" :key="group.name">{{ sku.specs.find(spec => spec.name === group.name)?.value || '待补充' }}</td>
+            <td><input type="checkbox" v-model="marked" :disabled="busy" :value="rowKey(sku,index)" aria-label="选择规格"/></td><td><span v-for="spec in sku.specs" :key="spec.name" class="sku-spec"><small>{{ spec.name }}</small> {{ spec.value }}</span></td>
             <td><CnyPriceInput :id="contextKey + '-sku-price-' + index" :model-value="sku.price" :disabled="busy" @update:model-value="change(next => { next.skus[index].price = $event; })" /></td>
             <td><Input required :id="contextKey + '-sku-stock-' + index" :aria-label="`第 ${index + 1} 个规格库存`" placeholder="库存数量" :model-value="sku.stock" inputmode="numeric" autocomplete="off" :disabled="busy" @update:model-value="change(next => { next.skus[index].stock = String($event); })" /></td>
-            <td class="sku-image-cell"><AftersaleEvidenceUploader :key="contextKey + ':' + rowKey(sku, index)" :model-value="imageValues(sku, index)" :max="1" scene="PRODUCT" :disabled="disabled || (uploadingRows.size > 0 && !uploadingRows.has(index))" @update:model-value="updateImage(index, $event)" @uploading="setUploading(index, $event)" @uploaded="emit('uploaded', $event)" /><small class="helper">留空使用商品封面</small></td>
+            <td class="sku-image-cell"><AftersaleEvidenceUploader :key="contextKey + ':' + rowKey(sku, index)" :model-value="imageValues(sku, index)" :max="1" scene="PRODUCT" :disabled="disabled || (uploadingRows.size > 0 && !uploadingRows.has(index))" @update:model-value="updateImage(index, $event)" @uploading="setUploading(index, $event)" @uploaded="emit('uploaded', $event)" /></td>
             <td><label class="sku-enabled"><input type="checkbox" :aria-label="`上架第 ${index + 1} 个规格`" :checked="sku.enabled" :disabled="busy" @change="change(next => { next.skus[index].enabled = ($event.target as HTMLInputElement).checked; })" /><span>{{ sku.enabled ? '上架' : '未上架' }}</span></label></td>
             <td><button type="button" class="text-button sku-remove" :aria-label="`移除第 ${index + 1} 个规格组合`" :disabled="busy" @click="removeSku(index)">移除</button></td>
           </tr></tbody>
@@ -157,19 +175,41 @@ function updateImage(index: number, images: string[]) { change(next => { next.sk
 .sku-table-wrap { min-width:0; max-width:100%; overflow-x:auto; border:1px solid var(--line); border-radius:8px; }
 .sku-table-wrap:focus-visible { outline:2px solid var(--green); outline-offset:3px; }
 .sku-table { width:100%; border-collapse:collapse; font-size:13px; }
-.sku-table th,.sku-table td { padding:12px; text-align:left; vertical-align:middle; border-bottom:1px solid var(--line); min-width:85px; overflow-wrap:anywhere; }
+.sku-table th,.sku-table td { padding:12px; text-align:left; vertical-align:middle; border-bottom:1px solid var(--line); min-width:0; overflow-wrap:anywhere; }
 .sku-table th { background:var(--soft); color:var(--ink); font-weight:600; white-space:nowrap; }
 .sku-table tr:last-child td { border-bottom:0; }
-.sku-table td:has(input[inputmode=decimal]) { min-width:170px; }
-.sku-table td:has(input[inputmode=numeric]) { min-width:130px; }
-.sku-image-cell { min-width:145px !important; }
+
+
+
 .sku-enabled,.sku-remove { min-height:44px; }
 .sku-remove { padding:8px; }
 .helper { color:var(--muted); font-size:12px; line-height:1.7; }
-.sku-table :deep(.cell),.sku-table :deep(.add) { width:72px; height:72px; }
+.sku-table :deep(.cell),.sku-table :deep(.add) { width:48px; height:48px; }
 @media(max-width:700px) { .sku-options { grid-template-columns:minmax(0,1fr); } .sku-group { padding:14px; } }
 @media(max-width:700px) {
   .text-button { position:relative; }
   .text-button::after { content:''; position:absolute; top:50%; left:50%; width:max(100%,44px); height:max(100%,44px); transform:translate(-50%,-50%); }
+}
+
+.sku-batch { border:1px solid var(--line); border-radius:8px; padding:16px; display:grid; gap:14px; }
+.batch-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.batch-actions .helper { margin-right:auto; }
+.batch-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto; gap:12px; align-items:start; }
+.batch-fields > div { display:grid; gap:6px; min-width:0; }
+.batch-fields > button { margin-top:26px; }
+.sku-spec { display:block; }.sku-spec small { color:var(--muted); }
+.sku-table td,.sku-table th { padding:8px; }
+.sku-table td:first-child,.sku-table th:first-child { width:32px; }
+.sku-table td:has(input[inputmode=numeric]) { width:14%; }
+.sku-table td:has(input[inputmode=decimal]) { width:25%; }
+.sku-table :deep(.price-row) { display:grid; gap:3px; }
+.sku-table :deep(.price-row input) { width:100%; min-width:0; }
+.sku-table :deep(.price-row output) { white-space:normal; font-size:11px; color:var(--muted); }
+.sku-table :deep(.cny-price small:not([role=status])),.sku-table :deep(.evidence > .hint),.sku-table :deep(.add span) { display:none; }
+.sku-enabled { white-space:nowrap; }
+@media(max-width:700px) {
+ .batch-fields { grid-template-columns:minmax(0,1fr); }
+ .batch-fields > button { margin-top:0; justify-self:start; }
+ .sku-table { min-width:510px; }
 }
 </style>
