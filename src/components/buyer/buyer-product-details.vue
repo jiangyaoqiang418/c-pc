@@ -122,7 +122,7 @@ function move(index: number, step: number) {
         <label class="highlight"><input type="checkbox" :checked="row.highlighted" :disabled="!row.highlighted && summaryCount >= 6" @change="change(index, 'highlighted', ($event.target as HTMLInputElement).checked)" />在详情摘要展示</label>
         <div class="button-row"><button type="button" class="outline" :disabled="index === 0" @click="move(index, -1)">上移</button><button type="button" class="outline" :disabled="index >= parameters.length - 1" @click="move(index, 1)">下移</button><button type="button" class="outline" :disabled="!parameters.length" @click="emit('update:parameters', parameters.filter((_, i) => i !== index))">删除参数</button></div>
       </div>
-      <button type="button" class="outline" :disabled="parameters.length >= 200" @click="emit('update:parameters', [...parameters, { groupName: '', name: '', value: '', explanation: '', highlighted: false }])">添加参数</button>
+      <button type="button" class="outline" :disabled="parameters.length >= 200" @click="emit('update:parameters', [...visibleRows, { ...blank }])">添加参数</button>
     </fieldset>
   </section>
 </template>
