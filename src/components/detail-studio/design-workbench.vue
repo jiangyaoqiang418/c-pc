@@ -29,6 +29,13 @@ const count = ref(3),
   task = ref<Api.DetailStudio.Task>(),
   drag = ref(-1),
   replaceAt = ref(-1);
+const outputOpen = ref(false);
+const outputLines = computed<{screen:number; text:string}[]>(() => {
+  try {
+    const entries = JSON.parse(task.value?.resultJson || "{}").codexOutput;
+    return Array.isArray(entries) ? entries.filter(entry => entry && Number.isInteger(entry.screen) && typeof entry.text === "string") : [];
+  } catch { return []; }
+});
 const filePicker = ref<HTMLInputElement>();
 const empty = computed(
   () => props.pages.length === 1 && !props.pages[0].nodes.length,
@@ -246,12 +253,21 @@ onBeforeUnmount(() => {
       <p v-if="task" role="status">
         {{
           running
-            ? "后台生成中 · 已完成 " + task.progress + " 屏"
+            ? (task.status === "QUEUED" ? (task.errorMessage || "已排队") : (task.errorMessage || "Codex 启动中")) + " · 已完成 " + task.progress + " 屏"
             : task.status === "COMPLETED"
               ? "已生成"
               : task.errorMessage
         }}
       </p>
+      <button v-if="task" type="button" class="outline" @click="outputOpen=true">查看 Codex 输出</button>
+      <a-modal :visible="outputOpen" title="Codex 任务输出" :footer="false" @cancel="outputOpen=false">
+        <p v-if="task">任务 {{ task.id }} · 已完成 {{ task.progress }} 屏</p>
+        <div class="codex-output" role="log">
+          <p v-for="(line,index) in outputLines" :key="index"><b>第 {{line.screen}} 屏</b><br>{{line.text}}</p>
+          <p v-if="!outputLines.length">{{running ? '等待 Codex 返回消息…' : '此任务没有记录 Codex 消息。'}}</p>
+        </div>
+        <p v-if="task?.errorMessage">{{task.errorMessage}}</p>
+      </a-modal>
     </aside>
     <section>
       <header>
@@ -313,6 +329,8 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
+.codex-output { max-height:50vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+.codex-output p { margin:12px 0; }
 .bench {
   display: grid;
   grid-template-columns: minmax(170px, 230px) 1fr;
