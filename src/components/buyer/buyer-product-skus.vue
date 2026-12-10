@@ -130,13 +130,13 @@ function updateImage(index: number, images: string[]) { change(next => { next.sk
             <td><CnyPriceInput :id="contextKey + '-sku-price-' + index" :model-value="sku.price" :disabled="busy" @update:model-value="change(next => { next.skus[index].price = $event; })" /></td>
             <td><Input required :id="contextKey + '-sku-stock-' + index" :aria-label="`第 ${index + 1} 个规格库存`" placeholder="库存数量" :model-value="sku.stock" inputmode="numeric" autocomplete="off" :disabled="busy" @update:model-value="change(next => { next.skus[index].stock = String($event); })" /></td>
             <td class="sku-image-cell"><AftersaleEvidenceUploader :key="contextKey + ':' + rowKey(sku, index)" :model-value="imageValues(sku, index)" :max="1" scene="PRODUCT" :disabled="disabled || (uploadingRows.size > 0 && !uploadingRows.has(index))" @update:model-value="updateImage(index, $event)" @uploading="setUploading(index, $event)" @uploaded="emit('uploaded', $event)" /><small class="helper">留空使用商品封面</small></td>
-            <td><label class="sku-enabled"><input type="checkbox" :aria-label="`上架第 ${index + 1} 个规格`" :checked="sku.enabled" :disabled="busy" @change="change(next => { next.skus[index].enabled = ($event.target as HTMLInputElement).checked; })" /><span>{{ sku.enabled ? '上架' : '停用' }}</span></label></td>
+            <td><label class="sku-enabled"><input type="checkbox" :aria-label="`上架第 ${index + 1} 个规格`" :checked="sku.enabled" :disabled="busy" @change="change(next => { next.skus[index].enabled = ($event.target as HTMLInputElement).checked; })" /><span>{{ sku.enabled ? '上架' : '未上架' }}</span></label></td>
             <td><button type="button" class="text-button sku-remove" :aria-label="`移除第 ${index + 1} 个规格组合`" :disabled="busy" @click="removeSku(index)">移除</button></td>
           </tr></tbody>
         </table>
       </div>
       <p v-if="!modelValue.skus.length" class="helper">选择规格选项并添加组合后，可分别填写价格和库存。</p>
-      <p class="helper">已添加 {{ modelValue.skus.length }} / 200 个组合。停用组合会保留，移除组合会在提交后删除。</p>
+      <p class="helper">已添加 {{ modelValue.skus.length }} / 200 个组合。未上架的组合会保留，移除组合会在提交后删除。</p>
     </template>
   </div>
 </template>
