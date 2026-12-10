@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import { Button } from "@/components/ui/button";
 import BusinessPagination from "@/components/common/business-pagination.vue";
 import RichTextContent from "@/components/common/rich-text-content.vue";
-import ListingWizard from "./listing-wizard.vue";
+import ListingRepair from "./listing-repair.vue";
 import DetailScene from "@/components/detail-studio/detail-scene.vue";
 import { parseScene } from "@/components/detail-studio/scene";
 import {
@@ -125,7 +125,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <ListingWizard v-if="repair" :repair="repair" @manual="repair = undefined" @created="repair = undefined; list()" />
+  <ListingRepair v-if="repair" :repair="repair" @cancel="repair = undefined" @created="repair = undefined; list()" />
   <Button class="outline" variant="outline" size="sm" @click="open">商品草稿</Button>
   <a-modal
     :visible="visible"

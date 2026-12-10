@@ -44,13 +44,12 @@ async function loadDetail() {
 
   if (!userStore.currentUser) return;
   if (!editing.value) {
+    const draftId = route.query.draft;
+    if (typeof draftId !== 'string' || !draftId) return;
     detailLoading.value = true;
     try {
-      if (typeof route.query?.draft === 'string') {
-        const data = await loadListing(route.query?.draft);
-        if (version === detailVersion) listing.value = data;
-
-      }
+      const data = await loadListing(draftId);
+      if (version === detailVersion) listing.value = data;
     } catch (error) {
       if (version === detailVersion) detailError.value = (error as Error).message;
     } finally { if (version === detailVersion) detailLoading.value = false; }
