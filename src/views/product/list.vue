@@ -446,6 +446,12 @@ const title = computed(() => {
   return '全部商品';
 });
 
+watch([title, current], ([name, page]) => {
+  if (typeof document !== 'undefined' && !document.querySelector('link[data-seo]')) {
+    document.title = name + (page > 1 ? ' · 第 ' + page + ' 页' : '') + ' | Umaomao';
+  }
+}, { immediate: true });
+
 function updatePrice(bound: 'minPrice' | 'maxPrice', value: string | number) {
   priceTexts[bound] = String(value);
   filter[bound] = readPrice(priceTexts[bound]).value;

@@ -9,11 +9,23 @@ const PRODUCT_IMAGE_PLACEHOLDER_SVG = `
 
 export const PRODUCT_IMAGE_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(PRODUCT_IMAGE_PLACEHOLDER_SVG)}`;
 
+const catalogSources = new Map<string, string>();
+export function captureCatalogImages() {
+  document.querySelectorAll<HTMLImageElement>('.catalog-html img[srcset]').forEach(image => {
+    catalogSources.set(image.src, image.srcset);
+  });
+}
+
+export function catalogSrcset(url: string) {
+  return catalogSources.get(url);
+}
+
 export function setImageFallback(event: Event) {
   const image = event.currentTarget as HTMLImageElement | null;
   if (!image) return;
   const source = image.getAttribute('src') || image.currentSrc;
   if (image.dataset.fallbackSrc === source) return;
   image.dataset.fallbackSrc = source;
+  image.removeAttribute('srcset');
   image.src = PRODUCT_IMAGE_PLACEHOLDER;
 }

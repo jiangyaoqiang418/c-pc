@@ -3,7 +3,7 @@ function preventImageAction(event: Event) { if (event.target instanceof HTMLImag
 import { computed, ref, watch } from 'vue';
 import UmIcon from '@/components/common/um-icon.vue';
 import V47DetailPreview from './v47-detail-preview.vue';
-import { PRODUCT_IMAGE_PLACEHOLDER } from '@/utils/image-placeholder';
+import { catalogSrcset, PRODUCT_IMAGE_PLACEHOLDER } from '@/utils/image-placeholder';
 
 const props = defineProps<{ images: Api.Product.ProductMedia[]; title: string; favoriting?: boolean; saved?: boolean; favoriteError?: string }>();
 const emit = defineEmits<{ favorite: []; share: [] }>();
@@ -31,12 +31,12 @@ watch(() => props.images, () => { photo.value = 0; zoom.value = false; failed.va
 <template>
   <section class="gallery" @contextmenu="preventImageAction" @dragstart="preventImageAction">
     <button type="button" class="main-image" :disabled="!canZoom" :aria-label="canZoom ? '放大商品图片' : '暂无商品图片'" @click="zoom = true">
-      <img :src="source(current?.url)" :alt="title" @error="imageError(current?.url)" />
+      <img fetchpriority="high" :src="source(current?.url)" :srcset="catalogSrcset(source(current?.url))" sizes="(max-width: 640px) 94vw, 540px" :alt="title + ' 商品主图'" @error="imageError(current?.url)" />
       <span v-if="canZoom" class="gallery-zoom-hint"><UmIcon name="search" />放大</span>
     </button>
     <div class="thumbnails">
       <button v-for="(image, index) in images" :key="`${image.url}-${index}`" type="button" :class="{ active: photo === index }" :aria-label="(failed.has(image.url) ? '重试商品图片 ' : '商品图片 ') + (index + 1)" :title="failed.has(image.url) ? '图片加载失败，点击重试' : undefined" :aria-pressed="photo === index" @click="selectPhoto(index)">
-        <img :src="source(image.url)" :alt="title + ' ' + (index + 1)" @error="imageError(image.url)" />
+        <img loading="lazy" :src="source(image.url)" :alt="title + ' ' + (index + 1)" @error="imageError(image.url)" />
       </button>
     </div>
     <div class="gallery-actions">

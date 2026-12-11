@@ -8,7 +8,7 @@ import { getAftersaleMeta } from '@/service/api/product';
 import { useProductFavoritesStore } from '@/stores/product-favorites';
 import UmIcon from '@/components/common/um-icon.vue';
 import LoadingStatus from '@/components/common/loading-status.vue';
-import { PRODUCT_IMAGE_PLACEHOLDER, setImageFallback } from '@/utils/image-placeholder';
+import { catalogSrcset, PRODUCT_IMAGE_PLACEHOLDER, setImageFallback } from '@/utils/image-placeholder';
 
 interface Props {
   product: Api.RealProduct.DisplayRecord & { brandName?: string };
@@ -79,7 +79,7 @@ function goDetail() {
     </div>
     <div class="product-image">
       <button type="button" class="image-button" :aria-label="'查看 ' + product.title" @click="goDetail">
-        <img :src="cover" :alt="product.title" loading="lazy" @error="setImageFallback" />
+        <img :src="cover" :srcset="catalogSrcset(cover)" sizes="(max-width: 640px) 46vw, 280px" :alt="product.title" loading="lazy" @error="setImageFallback" />
       </button>
       <span v-if="!product.stock" class="tag">已售罄</span>
       <span v-else-if="product.overseasCustoms" class="tag">海外直邮</span>

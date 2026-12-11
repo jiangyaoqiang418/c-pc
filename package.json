@@ -6,6 +6,8 @@
   "description": "Umaomao PC 商城：Vue3 + Vite + shadcn-vue",
   "scripts": {
     "dev": "vite",
+    "catalog:images": "node server/images.mjs",
+    "start": "node server/index.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --port 5174",
     "typecheck": "vue-tsc --noEmit",

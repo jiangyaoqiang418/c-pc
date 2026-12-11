@@ -303,9 +303,21 @@ router.beforeEach(async (to, from) => {
   return true;
 });
 
-router.afterEach((to, _from, failure) => {
+router.afterEach((to, from, failure) => {
   finishNavigationLoading(to);
-  if (!failure && to.meta.title) {
+  if (failure || to.fullPath.split('#')[0] === from.fullPath.split('#')[0]) return;
+  if (!from.matched.length && document.querySelector('[data-seo]')) return;
+  document.querySelectorAll('[data-seo]').forEach(node => node.remove());
+  const catalog = ['home', 'category', 'product-list', 'product-detail'].includes(String(to.name));
+  const filtered = Object.keys(to.query).some(key => to.name !== 'product-list' || !['categoryId', 'page'].includes(key));
+  if (!catalog || filtered) {
+    const robots = document.createElement('meta');
+    robots.dataset.seo = '';
+    robots.name = 'robots';
+    robots.content = 'noindex,follow';
+    document.head.append(robots);
+  }
+  if (to.meta.title) {
     document.title = `${to.meta.title} · Umaomao`;
   }
 });

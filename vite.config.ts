@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite';
@@ -40,7 +41,15 @@ export default defineConfig(({ command, mode }) => {
   const proxy = command === 'serve' ? createProxy(env) : undefined;
 
   return {
-    plugins: [vue(), tailwindcss()],
+    plugins: [vue(), tailwindcss(), {
+      name: 'storefront-routes',
+      generateBundle() {
+        const source = readFileSync('src/router/index.ts', 'utf8');
+        const routes = Array.from(source.matchAll(/path: '(\/[^']*)'/g), match => match[1])
+          .filter(path => !['/design', '/product/:id'].includes(path));
+        this.emitFile({ type: 'asset', fileName: 'routes.json', source: JSON.stringify(routes) });
+      }
+    }],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

@@ -248,6 +248,7 @@ async function load() {
     const nextProduct = await productApi.fetchProductDetail(id.value, { signal: isCurrent.signal });
     if (!isCurrent()) return;
     product.value = nextProduct;
+    if (typeof document !== 'undefined' && !document.querySelector('link[data-seo]')) document.title = `${nextProduct.title} | Umaomao`;
     favorites.ensure(nextProduct.id);
     const firstSku = nextProduct.skus?.find(skuCanPurchase);
     selectedSpecs.value = firstSku ? Object.fromEntries(firstSku.specs.map(spec => [spec.name, spec.value])) : {};

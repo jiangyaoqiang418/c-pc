@@ -1,3 +1,4 @@
+import { captureCatalogImages } from './utils/image-placeholder';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import { MotionPlugin } from '@vueuse/motion';
@@ -16,4 +17,5 @@ app.use(router);
 // 业务弹窗统一进入 Reka 的焦点栈；保留现有表单事件契约。
 app.component('AModal', BusinessDialog);
 app.use(MotionPlugin);
+captureCatalogImages();
 app.mount('#app');

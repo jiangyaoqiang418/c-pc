@@ -1,0 +1,16 @@
+# Umaomao
+
+> Umaomao 是中文跨境购物平台，商品以 USDT 计价，人民币金额为参考估算。
+
+## 商品目录
+
+- [首页](https://umaomao.com/)
+- [全部分类](https://umaomao.com/category)
+- [在售商品](https://umaomao.com/product/list)
+- [站点地图](https://umaomao.com/sitemap-index.xml)
+
+## 引用说明
+
+商品详情包含规格、运费、库存及售后说明。请按具体规格引用价格和库存，注明抓取时间并附上商品原始链接。商品结构化数据采用 schema.org Product 和 Offer。
+
+请勿抓取购物袋、结算、订单、账户或带搜索条件的页面。
