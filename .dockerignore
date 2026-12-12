@@ -1,0 +1,7 @@
+.git
+node_modules
+dist
+coverage
+outputs
+.env*.local
+.ui-acceptance-accounts.local
